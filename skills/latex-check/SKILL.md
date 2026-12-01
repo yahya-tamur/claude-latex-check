@@ -37,9 +37,8 @@ the working directory; its exact path is given to you right after this skill loa
   only the flagged spans there, with in-place edits (see "If a span is flagged"), and run the
   command it gives. Don't send the answer again.
 
-Plain dollar amounts like "$5 and $10" are reported as failures; that's a known false positive, so
-write them as "5 and 10 dollars". Don't read `check.mjs`, the tests or the app's files during
-normal use. If the checker needs repairs (it says so in an error), suggest updating the plugin, and
+Dollar amounts like $5 and $10 are fine; the check doesn't take them for math. Don't read
+`check.mjs`, the tests or the app's files during normal use. If the checker needs repairs (it says so in an error), suggest updating the plugin, and
 if that doesn't help, reporting it at https://github.com/yahya-tamur/claude-latex-check/issues;
 `${CLAUDE_PLUGIN_ROOT}/MAINTENANCE.md` lists what the checker relies on in the app.
 

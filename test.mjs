@@ -16,7 +16,7 @@ const expected = {
   '05-table-pipe.md': 'ok: 1 rendered',
   '06-list.md': 'ok: 3 rendered',
   '07-display-multiline.md': 'ok: 1 rendered',
-  '08-dollars.md': '1 failed, 0 rendered',             // prices: correctly not math, still reported
+  '08-dollars.md': 'ok: 0 rendered',                   // prices: not math, and not reported
   '09-escapes.md': 'ok: 2 rendered',
   '10-linebreak.md': '2 failed, 0 rendered',           // $...$ can't span lines
   '11-quote-code.md': 'ok: 1 rendered',
@@ -182,6 +182,15 @@ const h5 = await hook({ last_assistant_message: 'It is $2x$, and $0$ for a const
 const copy = join(fixDir, 'math-notes', 'abcd1234.md');
 appendChecks.push(['hook copies a Code tab reply into the document', h5 === '' && existsSync(copy)
   && /> What is the derivative of x squared\?\n\nIt is \$\\textstyle 2x\$, and \$\\textstyle 0\$ for a constant\./.test(readFileSync(copy, 'utf8'))]);
+const h6 = await hook({ last_assistant_message: 'The pen is $1.50 and the book is $12.', transcript_path: transcript, cwd: fixDir, session_id: 'pricesff0000' });
+appendChecks.push(['hook ignores a reply whose only dollars are prices', h6 === '' && !existsSync(join(fixDir, 'math-notes', 'pricesff.md'))]);
+const mentions = join(fixDir, 'mentions.jsonl');
+writeFileSync(mentions, [
+  { type: 'user', message: { role: 'user', content: 'Why does "latex-check:latex-check" load?' } },
+  { type: 'assistant', message: { content: [{ type: 'text', text: 'The skill "latex-check:latex-check" loads when...' }] } },
+].map(o => JSON.stringify(o)).join('\n'));
+const h7 = await hook({ last_assistant_message: 'It is $x^{2}$.', transcript_path: mentions, cwd: fixDir, session_id: 'mention00000' });
+appendChecks.push(['hook ignores a session that only mentions the skill', h7 === '' && !existsSync(join(fixDir, 'math-notes', 'mention0.md'))]);
 for (const [what, ok] of appendChecks) if (!ok) { console.log(`DIFF  ${what}`); bad++; }
 
 rmSync(fixDir, { recursive: true });

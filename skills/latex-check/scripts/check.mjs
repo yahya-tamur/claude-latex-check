@@ -491,7 +491,13 @@ async function createEngine(app) {
     const rendered = el.querySelectorAll('.katex').length - new Set(unknown.map(([, t]) => t)).size;
     const rest = el.cloneNode(true);
     rest.querySelectorAll('.katex, .katex-error, code, pre').forEach(e => e.remove());
-    const leftover = rest.textContent.match(/\$\$?[^$\n]+\$?\$?|\$\$|\\\(.+?\\\)|\\\[.+?\\\]|\\[a-zA-Z]{2,}/g) ?? [];
+    // Table cells run together in the text; keep them apart.
+    rest.querySelectorAll('td, th').forEach(e => e.append(document.createTextNode(' ')));
+    // Dollar amounts show as text, rightly: "$9.49 or $" (a closing $ never follows a space) and a
+    // lone "$12" (a number with no closing $) aren't formulas left as text.
+    const isPrice = l => /^\$[^$]*\s\$$/.test(l) || /^\$\d[^$]*$/.test(l);
+    const leftover = (rest.textContent.match(/\$\$?[^$\n]+\$?\$?|\$\$|\\\(.+?\\\)|\\\[.+?\\\]|\\[a-zA-Z]{2,}/g) ?? [])
+      .filter(l => !isPrice(l));
     // A rejected \(x\) shows as plain "(x)" (markdown eats the backslash), so it leaves no trace to find
     // above. Count each \(body\) / \[body\] whose "(body)" / "[body]" appears in the output more often
     // than the source has it written plainly.

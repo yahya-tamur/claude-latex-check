@@ -15,14 +15,17 @@ import { existsSync, readFileSync } from 'fs';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { spawnSync } from 'child_process';
+import { findSpans } from '../skills/latex-check-chat/scripts/math-spans.mjs';
 
 let input;
 try { input = JSON.parse(readFileSync(0, 'utf8')); } catch { process.exit(0); }
 const reply = input.last_assistant_message ?? '';
 if (input.stop_hook_active || !/\$|\\\(|\\\[/.test(reply)) process.exit(0);
+// Dollar signs alone, as in prices, aren't math.
+if (!findSpans(reply).some(s => s.type !== 'bracket')) process.exit(0);
 let transcript = '';
 try { transcript = readFileSync(input.transcript_path, 'utf8'); } catch {}
-if (!transcript.includes('"latex-check:latex-check"')) process.exit(0);
+if (!loadedSkill(transcript)) process.exit(0);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const scripts = join(here, '..', 'skills', 'latex-check', 'scripts');
@@ -42,6 +45,19 @@ let r = spawnSync(process.execPath, args, { input: entry, encoding: 'utf8', time
 if (r.status === 2) r = spawnSync(process.execPath, [join(scripts, 'lint.mjs'), '--fix', '--append', doc], { input: entry, encoding: 'utf8', timeout: 25000 });
 if (r.status === 1) process.stdout.write(JSON.stringify({ decision: 'block',
   reason: `The copy of your last answer in ${doc} has formulas that still won't render:\n${r.stdout.trim()}\nFix only the flagged spans in the draft it names, then run: node "${check}" --fix --append "${doc}" <draft>. Don't send the answer again.` }));
+
+// Whether the session loaded the Code tab skill: a Skill tool call for it, not just its name
+// appearing somewhere (a session about this plugin mentions it all the time).
+function loadedSkill(jsonl) {
+  for (const line of jsonl.split('\n')) {
+    if (!line.includes('latex-check:latex-check')) continue;
+    let o;
+    try { o = JSON.parse(line); } catch { continue; }
+    if (o.type !== 'assistant' || !Array.isArray(o.message?.content)) continue;
+    if (o.message.content.some(b => b?.type === 'tool_use' && b.name === 'Skill' && b.input?.skill === 'latex-check:latex-check')) return true;
+  }
+  return false;
+}
 
 // The last message the user typed: a user entry with text, not a tool result or a skill's text.
 function lastPrompt(jsonl) {
