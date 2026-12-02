@@ -30,7 +30,11 @@ if (!loadedSkill(transcript)) process.exit(0);
 const here = dirname(fileURLToPath(import.meta.url));
 const scripts = join(here, '..', 'skills', 'latex-check', 'scripts');
 const check = join(scripts, 'check.mjs');
-const doc = join(input.cwd ?? process.cwd(), 'math-notes', `${String(input.session_id ?? 'session').slice(0, 8)}.md`);
+// The folder the session started in: the shell's working directory (input.cwd) moves when the
+// session runs `cd`, such as into math-notes/ to fix a draft, which would nest the next copy.
+let base = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+if (basename(base) === 'math-notes') base = dirname(base);
+const doc = join(base, 'math-notes', `${String(input.session_id ?? 'session').slice(0, 8)}.md`);
 const prompt = lastPrompt(transcript);
 const first = !existsSync(doc);   // the first entry gets a title
 const quote = prompt.trim().split('\n').map(l => `> ${l}`.trimEnd()).join('\n');

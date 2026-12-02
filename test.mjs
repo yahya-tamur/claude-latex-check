@@ -160,8 +160,10 @@ let r3 = await appendRun([draftFile]);
 appendChecks.push(['fixed draft added, draft removed', r3.code === 0 && !existsSync(draftFile) && readFileSync(notesFile, 'utf8').includes('\\frac{1}{2}')]);
 
 // The Stop hook: outside a session that loaded the Code tab skill, it does nothing.
-const hook = input => new Promise(resolve => {
-  const child = execFile(process.execPath, [join(here, 'hooks/check-reply.mjs')], { encoding: 'utf8' },
+// The hook writes under CLAUDE_PROJECT_DIR, the folder a session started in: point it at the test
+// folder (a test run inside Claude Code would otherwise have it set to this repository).
+const hook = (input, projectDir = fixDir) => new Promise(resolve => {
+  const child = execFile(process.execPath, [join(here, 'hooks/check-reply.mjs')], { encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: projectDir } },
     (e, stdout) => resolve(stdout));
   child.stdin.end(JSON.stringify(input));
 });
@@ -191,6 +193,11 @@ writeFileSync(mentions, [
 ].map(o => JSON.stringify(o)).join('\n'));
 const h7 = await hook({ last_assistant_message: 'It is $x^{2}$.', transcript_path: mentions, cwd: fixDir, session_id: 'mention00000' });
 appendChecks.push(['hook ignores a session that only mentions the skill', h7 === '' && !existsSync(join(fixDir, 'math-notes', 'mention0.md'))]);
+// A session that ran `cd math-notes` still gets its copies in the same document, not a nested one.
+await hook({ last_assistant_message: 'Then $(x^3)\' = 3x^2$.', transcript_path: transcript, cwd: join(fixDir, 'math-notes'), session_id: 'abcd1234ffff' });
+await hook({ last_assistant_message: 'And $(x^4)\' = 4x^3$.', transcript_path: transcript, cwd: join(fixDir, 'math-notes'), session_id: 'abcd1234ffff' }, '');
+appendChecks.push(['hook keeps copies in one document after a cd', !existsSync(join(fixDir, 'math-notes', 'math-notes'))
+  && readFileSync(copy, 'utf8').includes('3x^{2}') && readFileSync(copy, 'utf8').includes('4x^{3}')]);
 for (const [what, ok] of appendChecks) if (!ok) { console.log(`DIFF  ${what}`); bad++; }
 
 rmSync(fixDir, { recursive: true });
