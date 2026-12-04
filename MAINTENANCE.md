@@ -10,7 +10,7 @@
 | `tests/`, `test.mjs` | One test per kind of failure; `short-rules.md` and `doc-rules.md`, a reply and a document written by the rules, which must render fully; `fix/broken.md`, known failures that must render after `--fix`; and `viewer-sample.md`, to open in other markdown viewers (not run by the tests) |
 | `.claude-plugin/` | Plugin and marketplace manifests |
 | `package.mjs`, `.github/workflows/release.yml` | Build the plugin zip (`npm run package`); the workflow publishes it as a GitHub release for each new version |
-| `icon.svg`, `icon.png` | The icon: the source, and the PNG the manifest points to (only Anthropic's plugin directory reads it) |
+| `icon.svg`, `icon.png` | The icon, as source and PNG. Unused: plugin.json has no icon field (Claude Code warns about one), so it's kept only for a directory listing |
 
 ## Running the checker and tests
 

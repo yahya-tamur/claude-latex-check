@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const root = dirname(fileURLToPath(import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
 const { version } = JSON.parse(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf8'));
-const parts = ['.claude-plugin', 'skills', 'hooks', 'LICENSE', 'README.md', 'MAINTENANCE.md', 'icon.png', 'package.json'];
+const parts = ['.claude-plugin', 'skills', 'hooks', 'LICENSE', 'README.md', 'MAINTENANCE.md', 'package.json'];
 
 // The zip is built from HEAD, so uncommitted changes to these files wouldn't be in it.
 if (git('status', '--porcelain', '--', ...parts).trim())
