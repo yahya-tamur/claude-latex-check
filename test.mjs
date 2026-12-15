@@ -193,6 +193,23 @@ writeFileSync(mentions, [
 ].map(o => JSON.stringify(o)).join('\n'));
 const h7 = await hook({ last_assistant_message: 'It is $x^{2}$.', transcript_path: mentions, cwd: fixDir, session_id: 'mention00000' });
 appendChecks.push(['hook ignores a session that only mentions the skill', h7 === '' && !existsSync(join(fixDir, 'math-notes', 'mention0.md'))]);
+// After a compaction, Claude Code's summary is a user entry too: the question is still the typed one.
+const compacted = join(fixDir, 'compacted.jsonl');
+writeFileSync(compacted, `${readFileSync(transcript, 'utf8')}\n${JSON.stringify({ type: 'user', isCompactSummary: true, message: { role: 'user', content: 'This session is being continued from a previous conversation.' } })}`);
+await hook({ last_assistant_message: 'It is $2x$.', transcript_path: compacted, cwd: fixDir, session_id: 'compact00000' });
+const compactCopy = join(fixDir, 'math-notes', 'compact0.md');
+appendChecks.push(['hook quotes the typed question, not a compaction summary', existsSync(compactCopy)
+  && readFileSync(compactCopy, 'utf8').includes('> What is the derivative') && !readFileSync(compactCopy, 'utf8').includes('being continued')]);
+// The app puts its own blocks in front of a typed message, and adds entries made only of them.
+const tagged = join(fixDir, 'tagged.jsonl');
+writeFileSync(tagged, `${readFileSync(transcript, 'utf8')}\n${[
+  '<system-reminder>\nLinked sessions now.\n</system-reminder>\n\n\n<artifact-view-context artifact="1">\n{}\n</artifact-view-context>\nAnd of x cubed?\n<pasted_content id="1">\nfrom the notes\n</pasted_content>',
+  '<task-notification>\n<task-id>1</task-id>\n</task-notification>',
+].map(content => JSON.stringify({ type: 'user', message: { role: 'user', content } })).join('\n')}`);
+await hook({ last_assistant_message: 'It is $3x^{2}$.', transcript_path: tagged, cwd: fixDir, session_id: 'tagged000000' });
+const taggedCopy = join(fixDir, 'math-notes', 'tagged00.md');
+appendChecks.push(['hook quotes a typed question behind the app\'s own blocks', existsSync(taggedCopy)
+  && /^# And of x cubed\?\n\n> And of x cubed\?\n> from the notes\n\nIt is/.test(readFileSync(taggedCopy, 'utf8'))]);
 // A session that ran `cd math-notes` still gets its copies in the same document, not a nested one.
 await hook({ last_assistant_message: 'Then $(x^3)\' = 3x^2$.', transcript_path: transcript, cwd: join(fixDir, 'math-notes'), session_id: 'abcd1234ffff' });
 await hook({ last_assistant_message: 'And $(x^4)\' = 4x^3$.', transcript_path: transcript, cwd: join(fixDir, 'math-notes'), session_id: 'abcd1234ffff' }, '');

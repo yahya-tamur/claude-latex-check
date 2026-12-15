@@ -63,17 +63,27 @@ function loadedSkill(jsonl) {
   return false;
 }
 
-// The last message the user typed: a user entry with text, not a tool result or a skill's text.
+// The last message the user typed: a user entry with text, not a tool result, a skill's text or the
+// summary Claude Code adds, as a user entry, when it compacts a long session.
 function lastPrompt(jsonl) {
   let found = '';
   for (const line of jsonl.split('\n')) {
     let o;
     try { o = JSON.parse(line); } catch { continue; }
-    if (o.type !== 'user' || o.isMeta) continue;
+    if (o.type !== 'user' || o.isMeta || o.isCompactSummary) continue;
     const c = o.message?.content;
-    const text = typeof c === 'string' ? c
-      : Array.isArray(c) && !c.some(b => b?.type === 'tool_result') ? c.filter(b => b?.type === 'text').map(b => b.text).join('\n') : '';
-    if (text.trim() && !text.startsWith('<') && !text.startsWith('Base directory for this skill')) found = text;
+    const text = typed(typeof c === 'string' ? c
+      : Array.isArray(c) && !c.some(b => b?.type === 'tool_result') ? c.filter(b => b?.type === 'text').map(b => b.text).join('\n') : '');
+    if (text && !text.startsWith('Base directory for this skill')) found = text;
   }
   return found;
+}
+
+// A message without the blocks the app adds to it: reminders anywhere, and other tagged blocks in
+// front of what the user typed (the artifact they have open, say). Entries that are only such
+// blocks, like a background task's notice, come out empty. Pasted text stays, without its tags.
+function typed(text) {
+  text = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+  for (let m; (m = /^<(?!pasted_content\b)([\w-]+)[^>]*>[\s\S]*?<\/\1>\s*/.exec(text));) text = text.slice(m[0].length);
+  return text.replace(/<\/?pasted_content\b[^>]*>\n?/g, '').trim();
 }
