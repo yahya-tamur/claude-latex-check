@@ -36,7 +36,8 @@ FAIL  shown as text: $1/r$
   printing it; until then it's kept in a `.<name>.draft.md` next to the document. In the Code
   tab, the Stop hook uses it to copy every reply with math, after the user's message, into
   `math-notes/<session>.md` in the working directory, so the session writes each answer once, in
-  chat, and the user reads it rendered in the file pane. When the checker can't run, the hook uses
+  chat, and the user reads it rendered in the file pane. A new document's title is the session's
+  name, read from the transcript's `custom-title` entries. When the checker can't run, the hook uses
   the Code tab lint's `--append` instead, which does the same rewrites without the renderer.
 - The first run leaves a copy of the checker running in the background (`--serve`) with the app's
   code loaded, so later runs take about 0.4 s instead of 2–4 s. It listens on a socket in the

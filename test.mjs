@@ -200,6 +200,17 @@ await hook({ last_assistant_message: 'It is $2x$.', transcript_path: compacted, 
 const compactCopy = join(fixDir, 'math-notes', 'compact0.md');
 appendChecks.push(['hook quotes the typed question, not a compaction summary', existsSync(compactCopy)
   && readFileSync(compactCopy, 'utf8').includes('> What is the derivative') && !readFileSync(compactCopy, 'utf8').includes('being continued')]);
+// A new document is titled with the session's name, the last one set; renaming later leaves it.
+const named = join(fixDir, 'named.jsonl');
+const names = (...list) => writeFileSync(named, [...list.map(customTitle => JSON.stringify({ type: 'custom-title', customTitle })), readFileSync(transcript, 'utf8')].join('\n'));
+const namedReply = () => hook({ last_assistant_message: 'It is $2x$.', transcript_path: named, cwd: fixDir, session_id: 'named0000000' });
+names('First name', 'Derivatives of powers');
+await namedReply();
+names('First name', 'Derivatives of powers', 'Another name');
+await namedReply();
+const namedCopy = join(fixDir, 'math-notes', 'named000.md');
+appendChecks.push(['hook titles a new document with the session\'s name', existsSync(namedCopy)
+  && /^# Derivatives of powers\n\n> What is the derivative/.test(readFileSync(namedCopy, 'utf8')) && !/First name|Another name/.test(readFileSync(namedCopy, 'utf8'))]);
 // The app puts its own blocks in front of a typed message, and adds entries made only of them.
 const tagged = join(fixDir, 'tagged.jsonl');
 writeFileSync(tagged, `${readFileSync(transcript, 'utf8')}\n${[

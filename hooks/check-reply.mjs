@@ -38,8 +38,9 @@ const doc = join(base, 'math-notes', `${String(input.session_id ?? 'session').sl
 const prompt = lastPrompt(transcript);
 const first = !existsSync(doc);   // the first entry gets a title
 const quote = prompt.trim().split('\n').map(l => `> ${l}`.trimEnd()).join('\n');
-// The title: the first line of the first message, cut at a word near 70 characters.
-const line = prompt.trim().split('\n')[0];
+// The title: the session's name, or the first line of the first message if it has none yet, cut at
+// a word near 70 characters.
+const line = first ? sessionName(transcript) || prompt.trim().split('\n')[0] : '';
 const title = first ? `# ${line.length > 70 ? `${line.slice(0, 70).replace(/\s+\S*$/, '')}…` : line}\n\n` : '';
 // The sentence pointing to the document belongs in the chat, not in the document itself.
 const body = reply.trim().split('\n').filter(l => !l.includes(`](math-notes/${basename(doc)})`)).join('\n').trim();
@@ -61,6 +62,19 @@ function loadedSkill(jsonl) {
     if (o.message.content.some(b => b?.type === 'tool_use' && b.name === 'Skill' && b.input?.skill === 'latex-check:latex-check')) return true;
   }
   return false;
+}
+
+// The session's name as the app shows it: the last one set, by the user or the app.
+function sessionName(jsonl) {
+  let custom = '', ai = '';
+  for (const line of jsonl.split('\n')) {
+    if (!line.includes('-title"')) continue;
+    let o;
+    try { o = JSON.parse(line); } catch { continue; }
+    if (o.type === 'custom-title') custom = o.customTitle ?? '';
+    else if (o.type === 'ai-title') ai = o.aiTitle ?? '';
+  }
+  return (custom || ai).replace(/\s+/g, ' ').trim();
 }
 
 // The last message the user typed: a user entry with text, not a tool result, a skill's text or the
