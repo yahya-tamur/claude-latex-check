@@ -50,7 +50,7 @@ FAIL  shown as text: $1/r$
   “looks like math” (`on(e)` near `inHouseLatexPlugin` in the bundle) passes anything with a
   backslash that has no four-letter word outside braces and no trailing operator.
 - `--flag off` simulates the app's inline-math feature flag being off, so only `$$` blocks render.
-  The default is `on`.
+  The default is `on`. App versions since December 2026 have no such flag, and refuse `--flag off`.
 - `--data <folder>`, `--show-fixes` and `--add-fix "<text>"`: see [Per-machine files](#per-machine-files).
 - The lints take one file, or stdin: `node skills/latex-check/scripts/lint.mjs reply.md`, and
   `skills/latex-check-chat/scripts/lint.mjs` for the chat skill. `--doc` adds the rules for
@@ -136,12 +136,13 @@ found by content, and these are the heuristics to start from when something can'
 | What | Found by | Used for |
 |---|---|---|
 | Code-tab markdown hook file | contains `guardedInline:` | decides if math is on, returns `{remarkPlugins, rehypePlugins}` |
-| inline-math flag | the call `x=<fn>()` in the hook whose result reaches the function returning `{display, guardedInline}` (older builds: `x=<fn>(),{display:`); `<fn>` itself may be imported from another chunk | that call replaced by `globalThis.__latexCheckInlineMath!==!1`, which `--flag` sets |
-| chunk preloader | `<name>=function(a,b,c){let d=globalThis.__antChunkLoadCtx`, any names (newer builds: `=function e(t,n,r){…`) | export replaced with `f=>f()` (jsdom never fires `<link>` load events, so it hangs) |
+| inline-math flag (builds before December 2026; newer ones have none, and inline math is always on) | the call `x=<fn>()` in the hook whose result reaches the function returning `{display, guardedInline}` (older builds: `x=<fn>(),{display:`); `<fn>` itself may be imported from another chunk | that call replaced by `globalThis.__latexCheckInlineMath!==!1`, which `--flag` sets |
+| chunk preloader | `<name>=function(a,b,c){let d=globalThis.__antChunkLoadCtx`, any names (newer builds: `=function e(t,n,r){…`) | export replaced with `f=>f()`, whether exported renamed or (newer builds) under its own name (jsdom never fires `<link>` load events, so it hangs) |
 | feature-flag service | `throw …Error("Missing or invalid GrowthBookProvider")` | patched to answer "unknown flag" |
 | React | contains `e.createRoot=function`; `createRoot` has `(299)`; `jsx` is found by test-calling | rendering |
 | react-markdown | `.runSync(<x>.parse(` | rendering |
 | chat view component (`--surface chat`) | the memo-wrapped component whose code contains `inHouseLatexPlugin:` and `normalizationMode:` | rendering as claude.ai and Cowork do |
+| React Intl's `IntlProvider` (`--surface chat`) | the export whose `displayName` is `"IntlProvider"` | wraps the chat view, whose tables and code blocks need its context (newer builds) |
 
 There are several markdown renderers in the app, so make sure a match is the one the surface
 actually uses: the Code tab transcript calls the hook as `hook(text, "chat", true, …)`, and the

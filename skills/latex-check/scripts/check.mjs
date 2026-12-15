@@ -309,6 +309,7 @@ async function createEngine(app) {
     markdown: ['.runSync(x.parse(', s => /\.runSync\([\w$]+\.parse\(/.test(s)],  // react-markdown
     growthBook: ['the GrowthBook provider check', s => gbRe.test(s)],      // feature flags
     chat: ['the chat markdown component', s => s.includes('inHouseLatexPlugin:') && s.includes('normalizationMode:')],
+    intl: ['React Intl\'s IntlProvider', s => s.includes('.displayName="IntlProvider"')],  // for the chat view's parts
   };
   const indexPath = join(cacheRoot, `${app.key}.json`);
   let index;
@@ -328,6 +329,8 @@ async function createEngine(app) {
   }
   const files = index;
 
+  // Whether the app still has an inline-math flag to pin (see below).
+  let hasFlag = true;
   // Patches, applied in memory as loader.mjs serves the chunks: { "assets/<v>/<file>": source }.
   const patched = {};
   const patch = (name, re, to, what) => {
@@ -340,8 +343,10 @@ async function createEngine(app) {
     // into a variable, `x=<flagFn>()`, and that call is replaced by the global. (The flag function
     // itself may live in another chunk.) Older builds: `x=<flagFn>(),{display:...}=...`. Newer
     // builds: `x=<flagFn>()`, then x is passed as the second argument to the function that returns
-    // {display, guardedInline, ...}.
-    const flag = (() => {
+    // {display, guardedInline, ...}. Since December 2026 builds have no flag: the function that
+    // returns {display, guardedInline, ...} takes only the text, and inline math is always on.
+    const gateTakesText = /function [\w$]+\([\w$]+\)\{[^{}]*return\{display:[^{}]*guardedInline:/.test(read(files.renderer));
+    const flag = gateTakesText ? null : (() => {
       const s = read(files.renderer);
       const direct = /([\w$]+)=([\w$]+)\(\),\{display:/.exec(s);
       if (direct) return { at: direct.index, text: `${direct[1]}=${direct[2]}()`, s };
@@ -355,7 +360,8 @@ async function createEngine(app) {
       const last = assigns.at(-1);
       return last && { at: from + last.index + 1, text: last[1], s };
     })() ?? die('inline-math flag not found');
-    patched[`${assets}/${files.renderer}`] = flag.s.slice(0, flag.at)
+    hasFlag = !!flag;
+    if (flag) patched[`${assets}/${files.renderer}`] = flag.s.slice(0, flag.at)
       + flag.text.replace(/=.*/, '=globalThis.__latexCheckInlineMath!==!1') + flag.s.slice(flag.at + flag.text.length);
     // No GrowthBook provider outside the app: treat every other flag as absent instead of throwing.
     for (const f of files.growthBook)
@@ -363,8 +369,13 @@ async function createEngine(app) {
     // Vite's preloader waits on <link> loads that never fire in jsdom: export a pass-through instead.
     const preloadFn = read(files.preload).match(preloadRe)?.[1]
       ?? die('chunk preloader not found');
-    patch(files.preload, new RegExp(`export\\{([^}]*)\\b${escapeRe(preloadFn)} as `),
-      'const __pass=f=>f();export{$1__pass as ', 'replace the chunk preloader');
+    // Exported renamed (`export{...<fn> as x...}`) or, in newer builds, under its own name.
+    const renamed = new RegExp(`export\\{([^}]*)\\b${escapeRe(preloadFn)} as `);
+    if (renamed.test(read(files.preload)))
+      patch(files.preload, renamed, 'const __pass=f=>f();export{$1__pass as ', 'replace the chunk preloader');
+    else
+      patch(files.preload, new RegExp(`export\\{([^}]*?)(?<![\\w$])${escapeRe(preloadFn)}(?=[,}])`),
+        `const __pass=f=>f();export{$1__pass as ${preloadFn}`, 'replace the chunk preloader');
   }
   // Serve the bundle's chunks to import() under file URLs inside the bundle.
   const prefix = pathToFileURL(app.root).href + '/';
@@ -421,12 +432,18 @@ async function createEngine(app) {
   // --surface chat: the conversation view claude.ai chats and Cowork share renders text with its own
   // markdown component (memo-wrapped, takes `text`, sets up the same in-house LaTeX plugin itself).
   // Loaded on first use.
-  let ChatMarkdown;
+  let ChatMarkdown, IntlProvider;
   async function chatMarkdown() {
     if (ChatMarkdown) return ChatMarkdown;
     const memos = (await Promise.all(files.chat.map(chunk)))
       .flatMap(m => Object.entries(m)).filter(([, v]) => v?.$$typeof === Symbol.for('react.memo') && typeof v.type === 'function');
     [, ChatMarkdown] = pickOne(memos, v => src(v.type).includes('inHouseLatexPlugin:') && src(v.type).includes('normalizationMode:'), 'chat markdown component');
+    // Parts of the chat view (tables, code blocks) read React Intl's context, which the app provides
+    // higher up: provide it here, in English, if the app ships an IntlProvider. An index saved by an
+    // older checker has no entry for it, so look for it then.
+    const intlFiles = files.intl ?? jsFiles.filter(f => markers.intl[1](read(f)));
+    IntlProvider = (await Promise.all(intlFiles.map(chunk))).flatMap(m => Object.values(m))
+      .find(v => typeof v === 'function' && v.displayName === 'IntlProvider');
     await canary('chat', 'a^2 b^2');
     return ChatMarkdown;
   }
@@ -441,7 +458,9 @@ async function createEngine(app) {
     }
     const el = document.createElement('div');
     document.body.append(el);
-    const node = surface === 'chat' ? jsx(ChatMarkdown, { text: md, typography: 'prose', isStreaming: false }) : jsx(Transcript, {});
+    const chat = () => jsx(ChatMarkdown, { text: md, typography: 'prose', isStreaming: false });
+    const node = surface !== 'chat' ? jsx(Transcript, {})
+      : IntlProvider ? jsx(IntlProvider, { locale: 'en', messages: {}, onError: () => {}, children: chat() }) : chat();
     const root = createRoot(el, { onUncaughtError: e => die(e?.stack ?? e) });
     root.render(node);
     // Math plugins load lazily on first use; wait until math shows up or time runs out.
@@ -470,6 +489,7 @@ async function createEngine(app) {
   async function check(text, surface, flag) {
     if (!hasMath(text)) return { lines: ['ok: no math'], failed: false };
     if (surface === 'chat') await chatMarkdown();
+    if (flag === 'off' && !hasFlag) die('this app version has no inline-math flag: inline math is always on, so --flag off has nothing to simulate');
     globalThis.__latexCheckInlineMath = flag === 'on';
     const prose = proseOf(text);
     // Escaped \* and \_ outside math are meant to show; render them as look-alikes so the emphasis
