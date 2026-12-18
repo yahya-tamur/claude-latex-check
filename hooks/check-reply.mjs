@@ -46,10 +46,14 @@ const title = first ? `# ${line.length > 70 ? `${line.slice(0, 70).replace(/\s+\
 const body = reply.trim().split('\n').filter(l => !l.includes(`](math-notes/${basename(doc)})`)).join('\n').trim();
 const entry = `${title}${quote}\n\n${body}\n`;
 const args = [check, '--fix', '--append', doc, ...(process.env.CLAUDE_PLUGIN_DATA ? ['--data', process.env.CLAUDE_PLUGIN_DATA] : [])];
+let script = check;   // the one that ran, for the session to run again on a fixed draft
 let r = spawnSync(process.execPath, args, { input: entry, encoding: 'utf8', timeout: 25000 });
-if (r.status === 2) r = spawnSync(process.execPath, [join(scripts, 'lint.mjs'), '--fix', '--append', doc], { input: entry, encoding: 'utf8', timeout: 25000 });
+if (r.status === 2) {
+  script = join(scripts, 'lint.mjs');
+  r = spawnSync(process.execPath, [script, '--fix', '--append', doc], { input: entry, encoding: 'utf8', timeout: 25000 });
+}
 if (r.status === 1) process.stdout.write(JSON.stringify({ decision: 'block',
-  reason: `The copy of your last answer in ${doc} has formulas that still won't render:\n${r.stdout.trim()}\nFix only the flagged spans in the draft it names, then run: node "${check}" --fix --append "${doc}" <draft>. Don't send the answer again.` }));
+  reason: `The copy of your last answer in ${doc} has formulas that still won't render:\n${r.stdout.trim()}\nFix only the flagged spans in the draft it names, then run: node "${script}" --fix --append "${doc}" <draft>. Don't send the answer again.` }));
 
 // Whether the session loaded the Code tab skill: a Skill tool call for it, not just its name
 // appearing somewhere (a session about this plugin mentions it all the time).

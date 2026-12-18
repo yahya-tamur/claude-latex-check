@@ -23,8 +23,8 @@ const expected = {
   '12-no-math.md': 'ok: no math',
   // \(2x\), \(1/r\), \(x\) and a \[...\] block stay text; \(\frac{1}\) is a KaTeX error; ${2x}$ fails
   '13-backslash-delims.md': '7 failed, 4 rendered',
-  // two >60-char spans and the 61-char boundary fail; split forms, $$ form and 60 chars render
-  '14-long-span.md': '3 failed, 6 rendered',
+  // a >60-char span and the 61-char boundary fail; one with a \command{, split forms, $$ form and 60 chars render
+  '14-long-span.md': '2 failed, 7 rendered',
   '15-bracket-span.md': '1 failed, 2 rendered',        // $[a:b]$ fails; $n = [a:b]$ and $$[a:b] = 2$$ render
   '16-trailing-operator.md': '1 failed, 1 rendered',   // $a \cdot b -$ fails
   '17-quote-adjacent.md': '1 failed, 1 rendered',      // $k$" fails
@@ -37,18 +37,20 @@ const expected = {
   '22-prime-superscript.md': '1 failed, 3 rendered',   // $x'^n$ fails; $x'^{n}$ renders
   '23-bracket-colon.md': '2 failed, 2 rendered',       // $[A:B]$ fails; $[A \colon B]$ renders
   '24-hyphen-before.md': '1 failed, 1 rendered',       // word-$k$ fails; U+2011 hyphen renders
-  // $$ on its own line inside a paragraph fails with its neighbors; with blank lines, even in a list, it renders
-  '25-display-own-line.md': '3 failed, 4 rendered',
+  // $$ on its own line inside a paragraph: since 18 December 2026 it renders like one with blank lines
+  '25-display-own-line.md': 'ok: 7 rendered',
   // a * in a formula renders but can break nearby bold; the checker only sees math, the lints flag it
   '26-star-in-math.md': 'ok: 9 rendered',
   // inline \\ row breaks show as text in the Code tab (markdown eats a backslash); one row, $$ or \cr renders
   '27-inline-rows.md': '2 failed, 3 rendered',
-  // a _ after a symbol pairs with nearby emphasis; letter-first, \mathbf x_{i}, no emphasis, escapes and code are fine
-  '28-emphasis.md': '2 failed, 11 rendered',
+  // a _ after a symbol near emphasis: paired with it, and broke both, before 18 December 2026
+  '28-emphasis.md': 'ok: 11 rendered',
   // \# and letters packed in f(...) show as text; \char35 and f(a, b) render
   '29-hash-and-args.md': '3 failed, 4 rendered',
   // a run of 4+ letters outside braces shows as text; 3 letters, spaced letters or braced ones render
   '30-letter-runs.md': '2 failed, 6 rendered',
+  // links, images, tasks, code, diagrams and footnotes, which the app draws with parts jsdom can't run
+  '31-app-parts.md': 'ok: 6 rendered',
   // a sample written strictly by the short rules in skills/latex-check/SKILL.md: must render
   // fully, or the short rules (or the checker) need fixing
   'short-rules.md': 'ok: 18 rendered',
@@ -91,7 +93,7 @@ const katexExpected = {
   '27-inline-rows.md': '3 failed, 5 checked',
   '28-emphasis.md': '4 failed, 11 checked',
   '29-hash-and-args.md': 'ok: 7 checked',
-  '30-letter-runs.md': 'ok: 8 checked',
+  '30-letter-runs.md': 'ok: 8 checked', '31-app-parts.md': 'ok: 6 checked',
   'short-rules.md': 'ok: 18 checked', 'doc-rules.md': 'ok: 22 checked',
 };
 const last = out => out.trim().split('\n').pop();
@@ -162,8 +164,8 @@ appendChecks.push(['fixed draft added, draft removed', r3.code === 0 && !existsS
 // The Stop hook: outside a session that loaded the Code tab skill, it does nothing.
 // The hook writes under CLAUDE_PROJECT_DIR, the folder a session started in: point it at the test
 // folder (a test run inside Claude Code would otherwise have it set to this repository).
-const hook = (input, projectDir = fixDir) => new Promise(resolve => {
-  const child = execFile(process.execPath, [join(here, 'hooks/check-reply.mjs')], { encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: projectDir } },
+const hook = (input, projectDir = fixDir, extraEnv = {}) => new Promise(resolve => {
+  const child = execFile(process.execPath, [join(here, 'hooks/check-reply.mjs')], { encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: projectDir, ...extraEnv } },
     (e, stdout) => resolve(stdout));
   child.stdin.end(JSON.stringify(input));
 });
@@ -200,6 +202,15 @@ await hook({ last_assistant_message: 'It is $2x$.', transcript_path: compacted, 
 const compactCopy = join(fixDir, 'math-notes', 'compact0.md');
 appendChecks.push(['hook quotes the typed question, not a compaction summary', existsSync(compactCopy)
   && readFileSync(compactCopy, 'utf8').includes('> What is the derivative') && !readFileSync(compactCopy, 'utf8').includes('being continued')]);
+// When the checker can't run (here: no app to be found), the lint takes over, and the command the
+// session gets for its fixed draft must be one that works.
+const noApp = { CLAUDE_DESKTOP_RESOURCES: join(fixDir, 'no-app') };
+const h8 = await hook({ last_assistant_message: 'Broken $\\frac{1}$ here.', transcript_path: transcript, cwd: fixDir, session_id: 'noapp0000000' }, fixDir, noApp);
+const noAppDoc = join(fixDir, 'math-notes', 'noapp000.md'), noAppDraft = join(fixDir, 'math-notes', '.noapp000.draft.md');
+const command = /run: node "([^"]+)" --fix --append "([^"]+)"/.exec(h8 && JSON.parse(h8).reason) ?? [];
+if (existsSync(noAppDraft)) writeFileSync(noAppDraft, readFileSync(noAppDraft, 'utf8').replace('\\frac{1}', '\\frac{1}{2}'));
+const h9 = await promisify(execFile)(process.execPath, [command[1], '--fix', '--append', command[2], noAppDraft].map(String), { env: { ...process.env, ...noApp } }).then(() => 0, e => e.code);
+appendChecks.push(['without the app, a fixed draft still gets into the document', h9 === 0 && existsSync(noAppDoc) && !existsSync(noAppDraft)]);
 // A new document is titled with the session's name, the last one set; renaming later leaves it.
 const named = join(fixDir, 'named.jsonl');
 const names = (...list) => writeFileSync(named, [...list.map(customTitle => JSON.stringify({ type: 'custom-title', customTitle })), readFileSync(transcript, 'utf8')].join('\n'));

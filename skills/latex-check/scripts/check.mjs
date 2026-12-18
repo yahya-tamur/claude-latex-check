@@ -1,10 +1,10 @@
 // Check that LaTeX in a markdown reply renders as math in the Claude desktop app's Code tab.
 //
-// Runs the installed desktop app's own transcript renderer in jsdom:
-// the same markdown hook + react-markdown + KaTeX the Code tab uses. Prints only problems: every
-// $...$, $$...$$, \(...\) or \[...\] left as plain text, and every KaTeX error.
+// Runs the installed desktop app's own transcript renderer in jsdom: the markdown component and KaTeX
+// the Code tab uses. Prints only problems: every $...$, $$...$$, \(...\) or \[...\] left as plain
+// text, and every KaTeX error.
 //
-// usage: node check.mjs [--fix] [--append <file.md>] [--flag on|off] [--data <folder>] [file.md ...]
+// usage: node check.mjs [--fix] [--append <file.md>] [--data <folder>] [file.md ...]
 //   (reads stdin when no file)
 //   --fix   first rewrite inline formulas into forms that render, where a known rewrite exists,
 //           saving each file in place and printing its new text; then check as usual
@@ -16,8 +16,6 @@
 //           this script.
 //   --show-fixes, --add-fix "<text>": print or append to fixes.local.md in the data folder, then
 //           exit.
-//   --flag  state of the app's inline-math feature flag. Default "on" (single-$ math renders in
-//           the Code tab). "off" = only $$ blocks render.
 // exit 0 = everything rendered, 1 = something didn't, 2 = harness broke (app not found or changed).
 // After a failure, the fixes saved on this machine are printed too.
 //
@@ -55,12 +53,11 @@ const home = homedir(), env = process.env;
 const ls = d => { try { return readdirSync(d); } catch { return []; } };
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const args = process.argv.slice(2);
-let flag = 'on', dataDir;
+let dataDir;
 const inputs = [];
 let showFixes = false, addFix, surface = 'code', fix = false, doc, serve = false, warm = false;
 for (let i = 0; i < args.length; i++) {
-  if (args[i] === '--flag') flag = args[++i];
-  else if (args[i] === '--data') dataDir = args[++i];
+  if (args[i] === '--data') dataDir = args[++i];
   else if (args[i] === '--surface') surface = args[++i];
   else if (args[i] === '--show-fixes') showFixes = true;
   else if (args[i] === '--fix') fix = true;
@@ -140,7 +137,6 @@ const cacheRoot = env.LATEX_CHECK_CACHE ?? {
 }[process.platform] ?? join(env.XDG_CACHE_HOME ?? join(home, '.cache'), 'claude-latex-check');
 
 
-if (flag !== 'on' && flag !== 'off') die(`--flag must be on or off, got ${flag}`);
 if (surface !== 'code' && surface !== 'chat') die(`--surface must be code or chat, got ${surface}`);
 
 // Math delimiters outside code. Without any (and no stray \commands) there is nothing to render.
@@ -195,12 +191,12 @@ async function main() {
   if (!texts.some(hasMath)) results = texts.map(() => ({ lines: ['ok: no math'], failed: false }));
   else {
     const app = appBundle();
-    const request = { texts, surface, flag };
+    const request = { texts, surface };
     results = env.LATEX_CHECK_NO_CACHE ? null : await ask(address(app), request);
     if (!results) {
       const engine = await createEngine(app);
       results = [];
-      for (const text of texts) results.push(await engine.check(text, surface, flag));
+      for (const text of texts) results.push(await engine.check(text, surface));
       // Keep a browser running for the next checks.
       if (!env.LATEX_CHECK_NO_CACHE)
         spawn(process.execPath, [fileURLToPath(import.meta.url), '--serve', '--data', dataDir],
@@ -278,7 +274,7 @@ async function serveChecks() {
       if (req.quit) { sock.end(`${JSON.stringify({ results: [] })}\n`, () => process.exit(0)); return; }
       queue = queue.then(async () => {
         const results = [];
-        for (const text of req.texts) results.push(await engine.check(text, req.surface, req.flag));
+        for (const text of req.texts) results.push(await engine.check(text, req.surface));
         sock.end(`${JSON.stringify({ results })}\n`);
       });
     });
@@ -286,7 +282,7 @@ async function serveChecks() {
   if (process.platform !== 'win32') process.on('exit', () => { try { rmSync(path, { force: true }); } catch {} });
 }
 
-// The app's transcript renderer in jsdom. Returns { check(text, surface, flag) }, where check gives
+// The app's transcript renderer in jsdom. Returns { check(text, surface) }, where check gives
 // { lines, failed }: the problems found in text, and the summary line.
 async function createEngine(app) {
   const bundle = openBundle(app.root);
@@ -298,22 +294,22 @@ async function createEngine(app) {
 
   // Which chunks hold what the checker needs. Finding them means reading every chunk, so the result
   // is saved per app version, in a small index in the cache folder, once a run has fully succeeded.
-  const gbRe = /if\(!([\w$]+)\)throw [\w$]+\(Error\("Missing or invalid GrowthBookProvider"\)[^;]*;/;
+  const gbRe = /if\(!([\w$]+)\)throw [^;]{0,60}"Missing or invalid GrowthBookProvider"[^;]*;/;
   // Vite's chunk preloader: `<name>=function(a,b,c){let d=globalThis.__antChunkLoadCtx`, its names
   // changing between builds (newer builds name the function too: `=function e(t,n,r){...`).
   const preloadRe = /([\w$]+)=function(?: [\w$]+)?\([\w$]+,[\w$]+,[\w$]+\)\{let [\w$]+=globalThis\.__antChunkLoadCtx/;
   const markers = {
-    renderer: ['guardedInline:', s => s.includes('guardedInline:')],      // Code-tab markdown hook (math gating + plugins)
+    code: ['the Code tab\'s markdown component', s => s.includes('componentName:"EpitaxyAlluviumMarkdown"')],
     preload: ['the chunk preloader', s => preloadRe.test(s)],  // vite chunk preloader
     react: ['e.createRoot=function', s => s.includes('e.createRoot=function')],  // react + react-dom
-    markdown: ['.runSync(x.parse(', s => /\.runSync\([\w$]+\.parse\(/.test(s)],  // react-markdown
     growthBook: ['the GrowthBook provider check', s => gbRe.test(s)],      // feature flags
-    chat: ['the chat markdown component', s => s.includes('inHouseLatexPlugin:') && s.includes('normalizationMode:')],
+    chat: ['the chat markdown component', s => /export\{[^}]*\bChatMarkdown\b/.test(s)],
     intl: ['React Intl\'s IntlProvider', s => s.includes('.displayName="IntlProvider"')],  // for the chat view's parts
   };
   const indexPath = join(cacheRoot, `${app.key}.json`);
   let index;
   try { index = JSON.parse(readFileSync(indexPath, 'utf8')); } catch {}
+  if (!index?.code) index = undefined;   // none yet, or left by a checker for older app versions
   const fresh = !index;
   if (fresh) {
     index = Object.fromEntries(Object.keys(markers).map(k => [k, []]));
@@ -321,7 +317,7 @@ async function createEngine(app) {
       const s = read(f);
       for (const [k, [, test]] of Object.entries(markers)) if (test(s)) index[k].push(f);
     }
-    for (const k of ['renderer', 'preload', 'react', 'markdown']) {
+    for (const k of ['code', 'preload', 'react', 'chat', 'intl']) {
       if (index[k].length !== 1) die(`expected one bundle file containing ${markers[k][0]}, found ${index[k].length}`);
       index[k] = index[k][0];
     }
@@ -329,8 +325,6 @@ async function createEngine(app) {
   }
   const files = index;
 
-  // Whether the app still has an inline-math flag to pin (see below).
-  let hasFlag = true;
   // Patches, applied in memory as loader.mjs serves the chunks: { "assets/<v>/<file>": source }.
   const patched = {};
   const patch = (name, re, to, what) => {
@@ -339,31 +333,13 @@ async function createEngine(app) {
     patched[`${assets}/${name}`] = s.replace(re, to);
   };
   {
-    // Make the inline-math flag follow --flag (a global set per check): in the hook, the flag is read
-    // into a variable, `x=<flagFn>()`, and that call is replaced by the global. (The flag function
-    // itself may live in another chunk.) Older builds: `x=<flagFn>(),{display:...}=...`. Newer
-    // builds: `x=<flagFn>()`, then x is passed as the second argument to the function that returns
-    // {display, guardedInline, ...}. Since December 2026 builds have no flag: the function that
-    // returns {display, guardedInline, ...} takes only the text, and inline math is always on.
-    const gateTakesText = /function [\w$]+\([\w$]+\)\{[^{}]*return\{display:[^{}]*guardedInline:/.test(read(files.renderer));
-    const flag = gateTakesText ? null : (() => {
-      const s = read(files.renderer);
-      const direct = /([\w$]+)=([\w$]+)\(\),\{display:/.exec(s);
-      if (direct) return { at: direct.index, text: `${direct[1]}=${direct[2]}()`, s };
-      const gates = [...s.matchAll(/function ([\w$]+)\([\w$]+,[\w$]+\)\{[^{}]*return\{display:[^{}]*guardedInline:/g)];
-      if (gates.length !== 1) return;
-      const calls = [...s.matchAll(new RegExp(`(?<![\\w$.]|function )${escapeRe(gates[0][1])}\\([\\w$]+,([\\w$]+)\\)`, 'g'))];
-      if (calls.length !== 1) return;
-      // The flag variable is assigned shortly before the call, inside the hook.
-      const from = Math.max(0, calls[0].index - 600);
-      const assigns = [...s.slice(from, calls[0].index).matchAll(new RegExp(`[,;{ ](${escapeRe(calls[0][1])}=[\\w$]+\\(\\))[,;]`, 'g'))];
-      const last = assigns.at(-1);
-      return last && { at: from + last.index + 1, text: last[1], s };
-    })() ?? die('inline-math flag not found');
-    hasFlag = !!flag;
-    if (flag) patched[`${assets}/${files.renderer}`] = flag.s.slice(0, flag.at)
-      + flag.text.replace(/=.*/, '=globalThis.__latexCheckInlineMath!==!1') + flag.s.slice(flag.at + flag.text.length);
-    // No GrowthBook provider outside the app: treat every other flag as absent instead of throwing.
+    // Links, code blocks and other parts the app hands to the component need more of the app around
+    // them: swap them for stand-ins. Links and mentions keep their text; the rest, never math, is empty.
+    const parts = /\{get MarkdownLink\(\)\{[^{}]*\}(?:,get \w+\(\)\{[^{}]*\})+\}/;
+    const own = read(files.code).match(parts)?.[0] ?? die(`can't find the component's parts in ${files.code}`);
+    patch(files.code, parts, () => own.replace(/get ([A-Z]\w*)\(\)\{[^{}]*\}/g, (m, name) =>
+      `get ${name}(){return globalThis.__latexCheckParts.${/Link|Mention|TaskBox/.test(name) ? 'text' : 'empty'}}`), 'swap the component\'s parts');
+    // No GrowthBook provider outside the app: treat every flag as absent instead of throwing.
     for (const f of files.growthBook)
       patch(f, gbRe, 'if(!$1)return{on:!1,off:!0,value:null,source:"unknownFeature"};', 'stub GrowthBook');
     // Vite's preloader waits on <link> loads that never fire in jsdom: export a pass-through instead.
@@ -382,7 +358,7 @@ async function createEngine(app) {
   if (!nodeModule.register) die(`needs Node 18.19 or newer for module loader hooks, found ${process.version}`);
   nodeModule.register('./loader.mjs', import.meta.url, { data: { prefix, root: app.root, patched } });
 
-  globalThis.__latexCheckInlineMath = true;
+  globalThis.__latexCheckParts = { text: ({ children }) => children ?? null, empty: () => null };
   const { setupBrowser } = await import('./env.mjs');
   setupBrowser(loadJsdom().JSDOM);
   // The app logs as it renders; problems are returned, not printed, so silence it for good.
@@ -392,14 +368,8 @@ async function createEngine(app) {
   const load = async f => Object.entries(await chunk(f)).filter(([, v]) => typeof v === 'function');
   const src = f => Function.prototype.toString.call(f);
   const passes = (test, f) => { try { return test(f); } catch { return false; } };
-  // A unique pattern match can still be the wrong function after an update, so React pieces are
-  // checked by behavior, the rest must match exactly once and are then proven by the canaries below.
+  // Found by what they do: a matching pattern can be the wrong function after an update.
   const pickBy = (entries, test, what) => entries.find(([, f]) => passes(test, f)) ?? die(`${what} not found`);
-  const pickOne = (entries, test, what) => {
-    const hits = entries.filter(([, f]) => passes(test, f));
-    if (new Set(hits.map(([, f]) => f)).size !== 1) die(`expected one ${what}, found ${hits.length}`);
-    return hits[0];
-  };
 
   const reactFns = await load(files.react);
   const [, createRoot] = pickBy(reactFns, f => f.length === 2 && src(f).includes('(299)') &&
@@ -410,62 +380,53 @@ async function createEngine(app) {
     if (e instanceof Promise) { e.catch(() => {}); return false; }
     return e?.$$typeof === Symbol.for('react.transitional.element') && e.type === T && e.props.a === 1;
   }, 'jsx');
-  const [hookName, useTranscriptMarkdown] = pickOne(await load(files.renderer),
-    f => src(f).includes('guardedInline:') && src(f).includes('rehypePlugins:'), 'transcript markdown hook');
-  const [, ReactMarkdown] = pickOne(await load(files.markdown),
-    f => /\.runSync\([\w$]+\.parse\(/.test(src(f)) && f.length === 1, 'react-markdown');
+  // Parts of both views read React Intl's context, which the app provides higher up.
+  const IntlProvider = Object.values(await chunk(files.intl)).find(v => v?.displayName === 'IntlProvider') ?? die('IntlProvider not found');
 
-  // Wiring check, once per app version: some component must still call this hook the way the Code
-  // tab transcript does, hook(text, "chat", true, ...). Otherwise the app has moved to another renderer.
-  // The component may import the hook, or (newer builds) sit in the hook's own chunk and call it by
-  // its local name.
+  // The Code tab's markdown component, as exported once the app has handed it its parts:
+  // `<name>=...({AlluviumFallback:...})`, then `export{...<name>...}`, maybe renamed.
+  const codeSrc = read(files.code);
+  const local = codeSrc.match(/[ ,;]([\w$]+)=[^;={}]*\{AlluviumFallback:/)?.[1] ?? die('the Code tab\'s markdown component not found');
+  const exported = codeSrc.match(new RegExp(`export\\{(?:[^}]*,)?${escapeRe(local)}(?: as ([\\w$]+))?[,}]`)) ?? die('the Code tab\'s markdown component isn\'t exported');
+  const name = exported[1] ?? local;
+  const CodeMarkdown = (await chunk(files.code))[name];
+
+  // Wiring check, once per app version: the transcript must still use this component. Otherwise the
+  // app has moved to another renderer, and this one may be left over.
   if (fresh) {
-    const calls = name => new RegExp(`(?<![\\w$.])${escapeRe(name)}\\([\\w$]+,"chat",!0[,)]`);
-    const importRe = new RegExp(`import\\{[^}]*\\b${escapeRe(hookName)} as ([\\w$]+)[^}]*\\}from"\\./${escapeRe(files.renderer)}"`);
-    const wired = calls(useTranscriptMarkdown.name).test(read(files.renderer)) || jsFiles.some(f => {
-      const s = read(f), alias = s.match(importRe)?.[1];
-      return alias && calls(alias).test(s);
+    const importRe = new RegExp(`import\\{(?:[^}]*,)?${escapeRe(name)}(?: as ([\\w$]+))?(?:,[^}]*)?\\}from"\\./${escapeRe(files.code)}"`);
+    const wired = jsFiles.some(f => {
+      const s = read(f);
+      if (!s.includes('epitaxy-virtual-transcript')) return false;
+      const m = s.match(importRe);
+      return m && new RegExp(`\\(${escapeRe(m[1] ?? name)},\\{isStreaming:`).test(s);
     });
-    if (!wired) die('no app component calls the markdown hook as hook(text, "chat", true) any more');
+    if (!wired) die('the Code tab\'s transcript no longer uses the markdown component this checker runs');
   }
 
-  // --surface chat: the conversation view claude.ai chats and Cowork share renders text with its own
-  // markdown component (memo-wrapped, takes `text`, sets up the same in-house LaTeX plugin itself).
-  // Loaded on first use.
-  let ChatMarkdown, IntlProvider;
-  async function chatMarkdown() {
-    if (ChatMarkdown) return ChatMarkdown;
-    const memos = (await Promise.all(files.chat.map(chunk)))
-      .flatMap(m => Object.entries(m)).filter(([, v]) => v?.$$typeof === Symbol.for('react.memo') && typeof v.type === 'function');
-    [, ChatMarkdown] = pickOne(memos, v => src(v.type).includes('inHouseLatexPlugin:') && src(v.type).includes('normalizationMode:'), 'chat markdown component');
-    // Parts of the chat view (tables, code blocks) read React Intl's context, which the app provides
-    // higher up: provide it here, in English, if the app ships an IntlProvider. An index saved by an
-    // older checker has no entry for it, so look for it then.
-    const intlFiles = files.intl ?? jsFiles.filter(f => markers.intl[1](read(f)));
-    IntlProvider = (await Promise.all(intlFiles.map(chunk))).flatMap(m => Object.values(m))
-      .find(v => typeof v === 'function' && v.displayName === 'IntlProvider');
-    await canary('chat', 'a^2 b^2');
-    return ChatMarkdown;
+  // --surface chat: the component claude.ai chats and Cowork render replies with. Loaded on first use.
+  let ChatMarkdown;
+  async function loadChat() {
+    if (ChatMarkdown) return;
+    ChatMarkdown = (await chunk(files.chat)).ChatMarkdown;
+    await canary('chat');
   }
 
-  // Render markdown the way the transcript's text component does, hook(text, "chat", true), or the
-  // way the chat view does. Returns a detached copy of the result.
+  // Render markdown the way the Code tab's transcript or the chat view does. Returns a detached copy
+  // of the result.
   async function render(md, surface, waitForMath) {
-    function Transcript() {
-      // As the transcript's text component calls it: hook(text, "chat", true, smartQuotes, true).
-      const { remarkPlugins, rehypePlugins } = useTranscriptMarkdown(md, 'chat', true, false, true);
-      return jsx(ReactMarkdown, { remarkPlugins, rehypePlugins, children: md });
-    }
     const el = document.createElement('div');
     document.body.append(el);
-    const chat = () => jsx(ChatMarkdown, { text: md, typography: 'prose', isStreaming: false });
-    const node = surface !== 'chat' ? jsx(Transcript, {})
-      : IntlProvider ? jsx(IntlProvider, { locale: 'en', messages: {}, onError: () => {}, children: chat() }) : chat();
-    const root = createRoot(el, { onUncaughtError: e => die(e?.stack ?? e) });
-    root.render(node);
-    // Math plugins load lazily on first use; wait until math shows up or time runs out.
-    for (let t = 0; waitForMath && t < 40 && !el.querySelector('.katex, .katex-error'); t++) await new Promise(r => setTimeout(r, 100));
+    const node = surface === 'chat' ? jsx(ChatMarkdown, { text: md, typography: 'prose', isStreaming: false })
+      : jsx(CodeMarkdown, { isStreaming: false, mayGrow: false, typography: 'prose', smartQuotes: false, headingsUnder: 3, children: md });
+    let crash;
+    const root = createRoot(el, { onUncaughtError: e => { crash ??= e; }, onCaughtError: e => { crash ??= e; } });
+    root.render(jsx(IntlProvider, { locale: 'en', messages: {}, onError: () => {}, children: node }));
+    // The math code loads lazily on first use; wait until math shows up or time runs out.
+    for (let t = 0; waitForMath && t < 100 && !crash && !el.querySelector('.katex, .katex-error'); t++) await new Promise(r => setTimeout(r, 100));
     await new Promise(r => setTimeout(r, 300));
+    // After a crash the app falls back to an older renderer, or to plain text: that's not what we check.
+    if (crash || !el.querySelector('[data-alluvium]')) die(`the app's ${surface} renderer failed: ${crash?.stack ?? 'no output'}`);
     const copy = el.cloneNode(true);
     root.unmount();
     el.remove();
@@ -473,12 +434,12 @@ async function createEngine(app) {
   }
 
   // Canary: math that must render if the pipeline is assembled right. Also loads the math plugins.
-  async function canary(surface, want) {
+  async function canary(surface) {
     const el = await render('Canary $a^2$ inline.\n\n$$b^2$$\n', surface, true);
     const got = [...el.querySelectorAll('.katex annotation')].map(e => e.textContent.trim()).join(' ');
-    if (got !== want) die(`canary rendered [${got}] in the ${surface} view; the pipeline no longer works`);
+    if (got !== 'a^2 b^2') die(`canary rendered [${got}] in the ${surface} view; the pipeline no longer works`);
   }
-  await canary('code', 'a^2 b^2');
+  await canary('code');
   if (fresh) {
     // Everything checked out: save the index, replacing whatever older app versions left.
     for (const d of ls(cacheRoot)) if (d.endsWith('.json')) rmSync(join(cacheRoot, d), { force: true });
@@ -486,11 +447,9 @@ async function createEngine(app) {
     writeFileSync(indexPath, JSON.stringify(index));
   }
 
-  async function check(text, surface, flag) {
+  async function check(text, surface) {
     if (!hasMath(text)) return { lines: ['ok: no math'], failed: false };
-    if (surface === 'chat') await chatMarkdown();
-    if (flag === 'off' && !hasFlag) die('this app version has no inline-math flag: inline math is always on, so --flag off has nothing to simulate');
-    globalThis.__latexCheckInlineMath = flag === 'on';
+    if (surface === 'chat') await loadChat();
     const prose = proseOf(text);
     // Escaped \* and \_ outside math are meant to show; render them as look-alikes so the emphasis
     // check below doesn't take them for markers. They never pair, so nothing else changes.
@@ -499,8 +458,9 @@ async function createEngine(app) {
     if (surface === 'chat') text = text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, m => m.replace(/[^\n]/g, ''));
     const el = await render(text.replace(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|\$\$[\s\S]*?\$\$|\$[^$\n]*\$)|\\([*_])/g,
       (m, keep, c) => keep ?? (c === '*' ? '\u2217' : '\uff3f')), surface, false);
-    if (!el.textContent.trim() && text.trim()) die('renderer produced no output');
 
+    // Line breaks inside a paragraph are drawn as <br>, which has no text.
+    el.querySelectorAll('br').forEach(e => e.replaceWith('\n'));
     const errors = [...el.querySelectorAll('.katex-error')];
     // The app's KaTeX shows an unknown command literally (e.g. "\notacommand" as plain text inside the
     // formula) instead of raising an error, so look for text runs that are just a \command.

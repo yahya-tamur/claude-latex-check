@@ -48,10 +48,8 @@ FAIL  shown as text: $1/r$
   exists, saves each file in place and prints its new text. The rewrites are `fixText` in
   `skills/latex-check-chat/scripts/math-spans.mjs`, and both lints take `--fix` too. Most of the
   work is done by putting `\textstyle `, a no-op in inline math, in front: the app's test for
-  “looks like math” (`on(e)` near `inHouseLatexPlugin` in the bundle) passes anything with a
+  “looks like math” (`inlineGuard`, next to `singleDollarTextMath` in the bundle) passes anything with a
   backslash that has no four-letter word outside braces and no trailing operator.
-- `--flag off` simulates the app's inline-math feature flag being off, so only `$$` blocks render.
-  The default is `on`. App versions since December 2026 have no such flag, and refuse `--flag off`.
 - `--data <folder>`, `--show-fixes` and `--add-fix "<text>"`: see [Per-machine files](#per-machine-files).
 - The lints take one file, or stdin: `node skills/latex-check/scripts/lint.mjs reply.md`, and
   `skills/latex-check-chat/scripts/lint.mjs` for the chat skill. `--doc` adds the rules for
@@ -136,24 +134,24 @@ found by content, and these are the heuristics to start from when something can'
 
 | What | Found by | Used for |
 |---|---|---|
-| Code-tab markdown hook file | contains `guardedInline:` | decides if math is on, returns `{remarkPlugins, rehypePlugins}` |
-| inline-math flag (builds before December 2026; newer ones have none, and inline math is always on) | the call `x=<fn>()` in the hook whose result reaches the function returning `{display, guardedInline}` (older builds: `x=<fn>(),{display:`); `<fn>` itself may be imported from another chunk | that call replaced by `globalThis.__latexCheckInlineMath!==!1`, which `--flag` sets |
+| Code tab markdown component | the chunk containing `componentName:"EpitaxyAlluviumMarkdown"`; the component is the one given `{AlluviumFallback:…}` there, by its exported name. The chunk with the transcript (`epitaxy-virtual-transcript`) must still use it | rendering as the Code tab does |
+| the parts handed to it | `{get MarkdownLink(){…},get …}` in the same chunk | swapped for stand-ins: links and mentions show their text, code blocks and diagrams nothing, since the real ones need more of the app |
 | chunk preloader | `<name>=function(a,b,c){let d=globalThis.__antChunkLoadCtx`, any names (newer builds: `=function e(t,n,r){…`) | export replaced with `f=>f()`, whether exported renamed or (newer builds) under its own name (jsdom never fires `<link>` load events, so it hangs) |
 | feature-flag service | `throw …Error("Missing or invalid GrowthBookProvider")` | patched to answer "unknown flag" |
 | React | contains `e.createRoot=function`; `createRoot` has `(299)`; `jsx` is found by test-calling | rendering |
-| react-markdown | `.runSync(<x>.parse(` | rendering |
-| chat view component (`--surface chat`) | the memo-wrapped component whose code contains `inHouseLatexPlugin:` and `normalizationMode:` | rendering as claude.ai and Cowork do |
-| React Intl's `IntlProvider` (`--surface chat`) | the export whose `displayName` is `"IntlProvider"` | wraps the chat view, whose tables and code blocks need its context (newer builds) |
+| chat view component (`--surface chat`) | the export named `ChatMarkdown` | rendering as claude.ai and Cowork do |
+| React Intl's `IntlProvider` | the export whose `displayName` is `"IntlProvider"` | wraps both views, whose parts need its context |
 
 There are several markdown renderers in the app, so make sure a match is the one the surface
-actually uses: the Code tab transcript calls the hook as `hook(text, "chat", true, …)`, and the
-chat view also contains a dormant renderer, `ChatMarkdown`, that neither uses.
+actually uses. Since 18 December 2026 both views use the app's own parser, with different settings,
+and keep the older react-markdown ones only to fall back to.
 
 A unique match can still be the wrong thing, so a match alone isn't trusted:
 - React's `createRoot` and `jsx` are checked by calling them.
-- The hook, react-markdown and the chat component must each match exactly once.
-- Once per app version, a wiring check confirms some app component still calls the hook as
-  `hook(text, "chat", true, …)`.
+- The output must come from the app's own renderer (`data-alluvium`): after a crash the app
+  falls back to an older one or to plain text, and the checker stops instead.
+- Once per app version, a wiring check confirms that the Code tab's transcript still uses the
+  component.
 - Whenever the app's code is loaded (a check without the background browser, or the background
   browser starting), a canary renders first (`$a^2$` inline plus a `$$b^2$$` paragraph), and the
   checker exits 2 unless exactly the expected math renders; the chat view gets its own canary the

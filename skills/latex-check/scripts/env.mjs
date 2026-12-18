@@ -5,6 +5,9 @@ export function setupBrowser(JSDOM) {
   const w = dom.window;
   w.matchMedia = () => ({ matches:false, addEventListener(){}, removeEventListener(){}, addListener(){}, removeListener(){} });
   for (const k of Object.getOwnPropertyNames(w)) if (!(k in globalThis)) try { globalThis[k] = w[k]; } catch {}
+  // jsdom never lays anything out, so there's nothing for these to observe.
+  class Observer { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } }
+  for (const k of ['ResizeObserver', 'IntersectionObserver']) w[k] = globalThis[k] = Observer;
   // Newer Node has its own experimental Web Storage globals, which warn when touched and don't
   // act like a browser's: use jsdom's.
   for (const k of ['localStorage', 'sessionStorage'])
