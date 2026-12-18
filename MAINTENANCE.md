@@ -127,7 +127,7 @@ Stop hook uses the lint instead.
 
 ## What the checker relies on
 
-The app's code is in `<resources>/ion-dist/assets/v1/`, or in `ion-dist.asar` in newer builds,
+The app's code is in `<resources>/ion-dist/assets/v1/`, or packed in `ion-dist.asar`,
 which `bundle.mjs` reads in place. `loader.mjs` serves those files to `import()` with the patches
 below applied in memory. File names and minified identifiers change every build, so everything is
 found by content, and these are the heuristics to start from when something can't be found:
@@ -136,15 +136,16 @@ found by content, and these are the heuristics to start from when something can'
 |---|---|---|
 | Code tab markdown component | the chunk containing `componentName:"EpitaxyAlluviumMarkdown"`; the component is the one given `{AlluviumFallback:…}` there, by its exported name. The chunk with the transcript (`epitaxy-virtual-transcript`) must still use it | rendering as the Code tab does |
 | the parts handed to it | `{get MarkdownLink(){…},get …}` in the same chunk | swapped for stand-ins: links and mentions show their text, code blocks and diagrams nothing, since the real ones need more of the app |
-| chunk preloader | `<name>=function(a,b,c){let d=globalThis.__antChunkLoadCtx`, any names (newer builds: `=function e(t,n,r){…`) | export replaced with `f=>f()`, whether exported renamed or (newer builds) under its own name (jsdom never fires `<link>` load events, so it hangs) |
+| chunk preloader | `<name>=function(a,b,c){let d=globalThis.__antChunkLoadCtx`, any names (some builds: `=function e(t,n,r){…`) | export replaced with `f=>f()`, whether exported renamed or under its own name (jsdom never fires `<link>` load events, so it hangs) |
 | feature-flag service | `throw …Error("Missing or invalid GrowthBookProvider")` | patched to answer "unknown flag" |
 | React | contains `e.createRoot=function`; `createRoot` has `(299)`; `jsx` is found by test-calling | rendering |
 | chat view component (`--surface chat`) | the export named `ChatMarkdown` | rendering as claude.ai and Cowork do |
 | React Intl's `IntlProvider` | the export whose `displayName` is `"IntlProvider"` | wraps both views, whose parts need its context |
 
 There are several markdown renderers in the app, so make sure a match is the one the surface
-actually uses. Since 18 December 2026 both views use the app's own parser, with different settings,
-and keep the older react-markdown ones only to fall back to.
+actually uses. Both views use the app's own parser, with different settings, and keep react-markdown
+ones only to fall back to. Only the newest app version is supported: when an update changes
+something here, change the checker, don't add a case for the older version.
 
 A unique match can still be the wrong thing, so a match alone isn't trusted:
 - React's `createRoot` and `jsx` are checked by calling them.

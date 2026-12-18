@@ -38,7 +38,7 @@ if (process.argv.includes('--fix')) {
 for (const s of findSpans(text)) {
   for (const p of [...commonRules(s), ...strictRules(s), ...(doc ? docRules(s) : [])]) problems.push(`rule: ${p}: ${s.span}`);
   if (s.type === 'inline') { checked++; if (!s.multiline) katexCheck(s.tex, false); }
-  else if (s.type === 'display' && s.delim === '$$') { checked++; katexCheck(s.tex, true); }
+  else if ((s.type === 'display' && s.delim === '$$') || (s.type === 'midDisplay' && s.ownLine)) { checked++; katexCheck(s.tex, true); }
 }
 
 for (const p of problems) console.log(`FAIL  ${p}`);

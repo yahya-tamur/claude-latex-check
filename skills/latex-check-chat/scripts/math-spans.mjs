@@ -22,10 +22,10 @@ export function katexProblem(katex, tex, displayMode) {
 }
 
 // The spans in a draft, in order. Each is one of:
-//   { type: 'display', tex, delim: '$$' | '\\[', span, quoted }  a paragraph that is just $$...$$ or
-//       \[...\]; quoted if it's inside a blockquote
+//   { type: 'display', tex, delim: '$$' | '\\[', span }  a paragraph that is just $$...$$ or
+//       \[...\]
 //   { type: 'midDisplay', tex, span, ownLine }          $$...$$ inside a paragraph; ownLine if
-//       nothing else is on its lines (the chat view renders that, the Code tab doesn't)
+//       nothing else is on its lines (the Code tab renders only those)
 //   { type: 'inline', tex, span, before, after, multiline, emphasis }  $...$; before/after are the
 //       characters touching the dollars, skipping emphasis markers; emphasis if the paragraph has
 //       * or _ outside math, which a formula's * or _ could pair with; table and heading if it's
@@ -34,11 +34,9 @@ export function katexProblem(katex, tex, displayMode) {
 //   { type: 'bracket', span }                           \[...\] inside a paragraph
 export function findSpans(src) {
   // Code blocks and inline code aren't math; blank them out, keeping line breaks. Blank out
-  // blockquote markers too, remembering where they were: inside a quote, the text is read as usual.
-  const quoted = [];
+  // blockquote markers too: inside a quote, the text is read as usual.
   const text = src.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`/g, m => m.replace(/[^\n]/g, ' '))
-    .replace(/^[ \t]*(?:>[ \t]?)+/gm, (m, at) => { quoted.push(at); return ' '.repeat(m.length); });
-  const inQuote = at => { const line = text.lastIndexOf('\n', at - 1) + 1; return quoted.includes(line); };
+    .replace(/^[ \t]*(?:>[ \t]?)+/gm, m => ' '.repeat(m.length));
   const spans = [];
   // Split on blank lines, keeping each paragraph's position in src.
   const parts = text.split(/(\n[ \t]*\n)/);
@@ -49,11 +47,11 @@ export function findSpans(src) {
     if (!t) continue;
     const base = offset + para.length - para.trimStart().length;
     const display = t.match(/^\$\$([\s\S]+)\$\$$/) ?? t.match(/^\\\[([\s\S]+)\\\]$/);
-    if (display) { spans.push({ type: 'display', tex: display[1], delim: t.startsWith('$$') ? '$$' : '\\[', span: t, quoted: inQuote(base) }); continue; }
+    if (display && !display[1].includes('$$')) { spans.push({ type: 'display', tex: display[1], delim: t.startsWith('$$') ? '$$' : '\\[', span: t }); continue; }
     for (const m of t.matchAll(/\$\$([^$]+)\$\$/g)) {
       const end = m.index + m[0].length;
       const ownLine = /(^|\n)[ \t]*$/.test(t.slice(0, m.index)) && /^[ \t]*(\n|$)/.test(t.slice(end));
-      spans.push({ type: 'midDisplay', tex: m[1], span: m[0], ownLine, quoted: inQuote(base + m.index) });
+      spans.push({ type: 'midDisplay', tex: m[1], span: m[0], ownLine });
     }
     const rest = t.replace(/\$\$[^$]+\$\$/g, m => ' '.repeat(m.length));
     const first = spans.length;
@@ -94,55 +92,62 @@ export function findSpans(src) {
   return spans;
 }
 
+const PREFIX = '\\textstyle ';   // a no-op in inline math; with it the app takes almost any formula for math
+// Endings that make the app take a formula for text; {} after them helps.
+const TRAILING = /(?:(?<![_^])[-+]|[=<>/^_({[,:])$/;
+// The app's limit for an inline span, dollars excluded: longer if a command, _ or ^ has braces.
+const PLAIN_MAX = 60;
+const maxLength = tex => /(?:\\[A-Za-z]{2,}|[_^])\{/.test(tex) ? 200 : PLAIN_MAX;
+
 // The rules, as problem texts for one span from findSpans (none: empty):
 //   commonRules  both skills, always
-//   strictRules  what the Code tab needs, the strictest viewer known: the Code tab skill always, the
-//                chat skill for documents
-//   docRules     documents, for viewers that strip markdown escapes or split table rows at |
+//   strictRules  what the Code tab needs: the Code tab skill always, the chat skill for documents
+//   docRules     documents, which other editors and sites open too: ones that read markdown before
+//                math pair up * and _, strip escapes, or split table rows at |
 export function commonRules(s) {
-  const p = [];
-  if (s.type === 'inline' && s.tex.includes('*')) p.push('no * inside $...$; write \\ast');
-  if (s.type === 'inline' && s.emphasis && /(^|[^A-Za-z0-9\\])_/.test(s.tex))
-    p.push('next to bold or italics, put each _ right after a letter or digit');
-  if (s.tex?.includes('\\\\')) p.push('write row breaks as \\cr, not \\\\');
-  if (s.type === 'bracket') p.push('\\[...\\] inside a sentence shows its backslashes; write brackets in text as [a, b], and math as $...$');
-  return p;
+  return s.type === 'bracket'
+    ? ['\\[...\\] inside a sentence shows its backslashes; write brackets in text as [a, b], and math as $...$'] : [];
 }
 
 // Characters allowed right before an opening $ and right after a closing $. Non-ASCII (curly
-// quotes, U+2011 hyphen) is fine.
+// quotes, dashes, U+2011 hyphen) is fine.
 const okBefore = c => c === undefined || /[\s([]/.test(c) || c > '\x7f';
-const okAfter = c => c === undefined || /[\s.,;:!?)]/.test(c) || c > '\x7f';
+const okAfter = c => c === undefined || /[-\s.,;:!?)\]]/.test(c) || c > '\x7f';
 
 export function strictRules(s) {
-  if (s.quoted && (s.type === 'display' || s.type === 'midDisplay'))
-    return ['a $$...$$ display inside a quotation shows as text; end the quotation before it'];
-  if (s.type === 'midDisplay') return ['$$...$$ only as its own paragraph, with a blank line before and after'];
+  if (s.type === 'midDisplay' && !s.ownLine) return ['$$...$$ only on lines of its own'];
   if (s.type === 'paren' || (s.type === 'display' && s.delim === '\\['))
     return ['use $...$ or $$...$$, not \\( \\) or \\[ \\]'];
   if (s.type !== 'inline') return [];
   if (s.multiline) return ['keep each $...$ on one line'];
   const p = [], t = s.tex.trim();
-  if (s.tex.length > 60) p.push('at most 60 characters');
-  if (/^[\d([]/.test(t)) p.push('don\'t start with a digit, ( or [');
-  if (/(?:[-+=<>/^_,:;({[\\]|(?<![_^])\*)$/.test(t)) p.push('don\'t end with an operator');
-  // f(x) and f(a, b) render plain; f(a,b) and f(ab) don't.
-  const simple = /^[A-Za-z]$/.test(t) || /^[A-Za-z]\((?:[A-Za-z]|\d+)(?:, (?:[A-Za-z]|\d+))*\)$/.test(t);
-  if (!simple && !/\\[A-Za-z]|[=+\-<>^_]/.test(t)) p.push('needs a \\command or one of = + - < > ^ _');
-  if (/[_^](?!\{)/.test(t)) p.push('brace every subscript and superscript');
+  if (!t.startsWith(PREFIX.trim())) p.push('start with \\textstyle');
+  if (s.tex.length > maxLength(s.tex)) p.push(`at most ${maxLength(s.tex)} characters`);
+  if (TRAILING.test(t)) p.push('don\'t end with an operator or a comma');
+  if (/'\^(?!\{)/.test(t)) p.push('brace a superscript after a prime');
+  if (/\\\\/.test(t)) p.push('write row breaks as \\cr, not \\\\');
   if (t.includes('\\#')) p.push('write # as \\char35, not \\#');
+  if (t.includes('\\$')) p.push('write $ in a formula as \\char36, not \\$');
+  if (t.includes('\\|')) p.push('write \\| as \\Vert');
   // A run of 4+ letters reads as a word; letters in a command's braces don't count.
   let bare = t.replace(/\\[A-Za-z]+/g, ' ');
   while (/\{[^{}]*\}/.test(bare)) bare = bare.replace(/\{[^{}]*\}/g, ' ');
   if (/[A-Za-z]{4,}/.test(bare)) p.push('no run of four or more letters outside braces; space them, as in U F U G');
-  if (!okBefore(s.before)) p.push('space or ( [ before the opening $');
-  if (!okAfter(s.after)) p.push('space or .,;:!?) after the closing $');
+  // A straight quote on both sides is fine.
+  if (!(/["']/.test(s.before) && s.before === s.after)) {
+    if (!okBefore(s.before)) p.push('space or ( [ before the opening $');
+    if (!okAfter(s.after)) p.push('space or - .,;:!?)] after the closing $');
+  }
   return p;
 }
 
 export function docRules(s) {
   if (!s.tex) return [];
   const p = [];
+  if (s.type === 'inline' && s.tex.includes('*')) p.push('no * inside $...$; write \\ast');
+  if (s.type === 'inline' && s.emphasis && /(^|[^A-Za-z0-9\\])_/.test(s.tex))
+    p.push('next to bold or italics, put each _ right after a letter or digit');
+  if (s.type !== 'inline' && s.tex.includes('\\\\')) p.push('write row breaks as \\cr, not \\\\');
   if (/\\[{}|,;:!]/.test(s.tex.replace(/\\\\/g, '')))
     p.push('escaped punctuation, which some viewers strip; write \\lbrace \\rbrace \\Vert \\thinspace \\medspace \\thickspace \\negthinspace');
   if (s.table && /(?<!\\)\|/.test(s.tex)) p.push('in a table, write \\vert, not |');
@@ -154,23 +159,21 @@ export function docRules(s) {
 // exists; returns { text, fixed } (fixed: how many formulas changed). Every rewrite draws the same
 // thing in TeX. What it can't fix (mainly a formula too long to split) is left for the checker to
 // report. katex, when given, validates the pieces of a split.
-const PREFIX = '\\textstyle ';   // a no-op in inline math; with it the app takes any formula for math
-const MAX = 60;                  // the app's limit for an inline span, dollars excluded
 export function fixText(src, katex) {
-  const moved = unquoteDisplays(src), spaced = separateDisplays(moved.text), aligned = alignDisplays(spaced.text);
+  const aligned = alignDisplays(src);
   src = aligned.text;
   const spans = findSpans(src).filter(s => s.type === 'inline' && !s.multiline);
-  let text = src, fixed = moved.count + spaced.count + aligned.count;
+  let text = src, fixed = aligned.count;
   for (const s of spans.reverse()) {
     let before = text.slice(0, s.start), after = text.slice(s.end);
     const body = s.tex.trim().startsWith(PREFIX.trim()) ? s.tex.trim().slice(PREFIX.trim().length).trim() : s.tex.trim();
     let out;
     {
       const b = fixBody(body, s.emphasis);
-      const pieces = PREFIX.length + b.length <= MAX ? [b] : splitLong(b, MAX - PREFIX.length, katex);
+      const pieces = PREFIX.length + b.length <= maxLength(b) ? [b] : splitLong(b, PLAIN_MAX - PREFIX.length, katex);
       // A piece ending in an operator or a comma gets the same {} as a whole formula would.
       if (pieces) out = pieces.map(p => p.trim())
-        .map(p => `$${PREFIX}${/(?:(?<![_^])[-+]|[=<>/^_({[,:])$/.test(p) ? `${p}{}` : p}$`).join(' ');
+        .map(p => `$${PREFIX}${TRAILING.test(p) ? `${p}{}` : p}$`).join(' ');
       else {
         // Too long to split: give it a $$ paragraph of its own, which has no length limit, and let
         // the sentence go on after it. Punctuation right after the formula moves into the display.
@@ -187,15 +190,17 @@ export function fixText(src, katex) {
         }
       }
     }
-    // A straight quote or hyphen touching a dollar stops the formula from rendering: curl the quote
-    // and its partner on the same line (one character for one, so earlier positions still hold).
+    // A hyphen before a formula stops it from rendering, and so does a straight quote on one side of
+    // it only: curl the quote and its partner on the same line (one character for one, so
+    // earlier positions still hold).
     if (out.startsWith('$')) {
-      if (before.endsWith('"')) {
+      const both = before.endsWith('"') && after.startsWith('"');
+      if (!both && before.endsWith('"')) {
         const close = after.search(/"|\n/);
         before = before.slice(0, -1) + '\u201c';
         if (after[close] === '"') after = after.slice(0, close) + '\u201d' + after.slice(close + 1);
       }
-      if (after.startsWith('"')) {
+      if (!both && after.startsWith('"')) {
         const open = Math.max(before.lastIndexOf('"'), before.lastIndexOf('\n'));
         after = '\u201d' + after.slice(1);
         if (before[open] === '"') before = before.slice(0, open) + '\u201c' + before.slice(open + 1);
@@ -208,58 +213,8 @@ export function fixText(src, katex) {
   return { text, fixed };
 }
 
-// A $$ display that is a paragraph of its own inside a blockquote, taken out of the quote.
-function unquoteDisplays(src) {
-  const lines = src.split('\n');
-  const isQuoted = k => /^[ \t]*>/.test(lines[k] ?? '');
-  const strip = k => lines[k].replace(/^[ \t]*(?:>[ \t]?)+/, '');
-  const blankAround = k => k < 0 || k >= lines.length || (isQuoted(k) ? strip(k) : lines[k]).trim() === '';
-  let count = 0;
-  for (let i = 0; i < lines.length; i++) {
-    if (!isQuoted(i) || !strip(i).trim().startsWith('$$')) continue;
-    let j = i;
-    const oneLine = strip(i).trim().length > 4 && strip(i).trim().endsWith('$$');
-    if (!oneLine) {
-      for (j = i + 1; j < lines.length && isQuoted(j) && !strip(j).trim().endsWith('$$'); j++);
-      if (j >= lines.length || !isQuoted(j)) continue;
-    }
-    if (!blankAround(i - 1) || !blankAround(j + 1)) continue;
-    for (let k = i; k <= j; k++) lines[k] = strip(k);
-    if (i > 0) lines[i - 1] = '';
-    if (j + 1 < lines.length) lines[j + 1] = '';
-    count++; i = j;
-  }
-  return { text: lines.join('\n'), count };
-}
-
-// A $$ display on lines of its own but inside a paragraph (no blank line around it), given blank
-// lines: the Code tab only renders a display that is a paragraph of its own. Not in code blocks,
-// quotations or tables.
-function separateDisplays(src) {
-  const lines = src.split('\n'), out = [];
-  let fence = false, count = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i], t = line.trim();
-    if (/^(```|~~~)/.test(t)) fence = !fence;
-    if (fence || !t.startsWith('$$') || /^[ \t]*[>|]/.test(line)) { out.push(line); continue; }
-    let j = i;
-    if (!(t.length > 4 && t.endsWith('$$'))) {
-      for (j = i + 1; j < lines.length && !lines[j].trim().endsWith('$$'); j++);
-      if (j >= lines.length) { out.push(line); continue; }
-    }
-    const indent = /^[ \t]*/.exec(line)[0];
-    const textBefore = i > 0 && lines[i - 1].trim() !== '', textAfter = j + 1 < lines.length && lines[j + 1].trim() !== '';
-    if (textBefore) out.push('');
-    for (let k = i; k <= j; k++) out.push(lines[k]);
-    if (textAfter) out.push('');
-    if (textBefore || textAfter) count++;
-    i = j;
-  }
-  return { text: out.join('\n'), count };
-}
-
-// A $$ display in a list item, indented past the item's text, re-indented to it: the Code tab only
-// renders a display indented at most as far as the item's text (3 spaces after "3. ", 2 after "- ").
+// A $$ display in a list item, indented four or more columns past the item's text, which makes it a
+// code block, re-indented to the text.
 function alignDisplays(src) {
   const lines = src.split('\n');
   let fence = false, count = 0, item = null;
@@ -273,7 +228,7 @@ function alignDisplays(src) {
     if (t && !/^[ \t]/.test(line)) { item = null; continue; }
     if (item === null || !t.startsWith('$$')) continue;
     const indent = /^[ \t]*/.exec(line)[0].length;
-    if (indent <= item) continue;
+    if (indent < item + 4) continue;
     let j = i;
     if (!(t.length > 4 && t.endsWith('$$')))
       for (j = i + 1; j < lines.length && !lines[j].trim().endsWith('$$'); j++);
@@ -286,9 +241,9 @@ function alignDisplays(src) {
 
 function fixBody(tex, emphasis) {
   let t = tex
-    .replace(/\\\\(?![A-Za-z])\s*/g, '\\cr ')                       // markdown eats a backslash of \\
-    .replace(/\\#\s*/g, '\\char35 ')
-    .replace(/\\\|/g, '\\Vert ')                                   // the Code tab drops \|; \Vert is the same
+    .replace(/\\\\(?![A-Za-z])\s*/g, '\\cr ')                       // the Code tab rejects \\, \#, \$ and \|
+    .replace(/\\#\s*/g, '\\char35 ').replace(/\\\$\s*/g, '\\char36 ')
+    .replace(/\\\|/g, '\\Vert ')
     .replace(/\\operatorname\*/g, '\\operatorname')                 // the same in inline math
     .replace(/(\\(?:begin|end)\{[A-Za-z]+)\*\}/g, '$1\u0000}')      // keep starred environment names
     .replace(/\*/g, '\\ast ').replace(/\u0000/g, '*')
@@ -309,7 +264,7 @@ function fixBody(tex, emphasis) {
   }
   // A trailing operator makes the app take the formula for text.
   out = out.replace(/ {2,}/g, ' ').trim();
-  if (/(?:(?<![_^])[-+]|[=<>/^_({[,:])$/.test(out)) out += '{}';
+  if (TRAILING.test(out)) out += '{}';
   return out;
 }
 

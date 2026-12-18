@@ -37,13 +37,12 @@ const expected = {
   '22-prime-superscript.md': '1 failed, 3 rendered',   // $x'^n$ fails; $x'^{n}$ renders
   '23-bracket-colon.md': '2 failed, 2 rendered',       // $[A:B]$ fails; $[A \colon B]$ renders
   '24-hyphen-before.md': '1 failed, 1 rendered',       // word-$k$ fails; U+2011 hyphen renders
-  // $$ on its own line inside a paragraph: since 18 December 2026 it renders like one with blank lines
+  // $$ on its own line renders inside a paragraph too
   '25-display-own-line.md': 'ok: 7 rendered',
-  // a * in a formula renders but can break nearby bold; the checker only sees math, the lints flag it
   '26-star-in-math.md': 'ok: 9 rendered',
   // inline \\ row breaks show as text in the Code tab (markdown eats a backslash); one row, $$ or \cr renders
   '27-inline-rows.md': '2 failed, 3 rendered',
-  // a _ after a symbol near emphasis: paired with it, and broke both, before 18 December 2026
+  // a * or _ in a formula doesn't pair with nearby emphasis
   '28-emphasis.md': 'ok: 11 rendered',
   // \# and letters packed in f(...) show as text; \char35 and f(a, b) render
   '29-hash-and-args.md': '3 failed, 4 rendered',
@@ -51,6 +50,8 @@ const expected = {
   '30-letter-runs.md': '2 failed, 6 rendered',
   // links, images, tasks, code, diagrams and footnotes, which the app draws with parts jsdom can't run
   '31-app-parts.md': 'ok: 6 rendered',
+  // \(x\) twice near a rendered f(x), $$ mid-sentence, and two formulas with a space before the closing $
+  '32-hidden-failures.md': '5 failed, 4 rendered',
   // a sample written strictly by the short rules in skills/latex-check/SKILL.md: must render
   // fully, or the short rules (or the checker) need fixing
   'short-rules.md': 'ok: 18 rendered',
@@ -82,18 +83,19 @@ for (const [file, want] of Object.entries(expected)) {
 const katexExpected = {
   '01-mixed.md': 'ok: 15 checked', '02-digits.md': 'ok: 3 checked', '03-inline-dd.md': '1 failed, 0 checked',
   '04-katex-error.md': '2 failed, 2 checked', '05-table-pipe.md': 'ok: 1 checked', '06-list.md': 'ok: 3 checked',
-  '07-display-multiline.md': 'ok: 1 checked', '08-dollars.md': 'ok: no math', '09-escapes.md': '1 failed, 2 checked',
+  '07-display-multiline.md': 'ok: 1 checked', '08-dollars.md': 'ok: no math', '09-escapes.md': 'ok: 2 checked',
   '10-linebreak.md': '1 failed, 0 checked', '11-quote-code.md': 'ok: 1 checked', '12-no-math.md': 'ok: no math',
   '13-backslash-delims.md': '1 failed, 10 checked', '14-long-span.md': 'ok: 9 checked', '15-bracket-span.md': 'ok: 3 checked',
   '16-trailing-operator.md': 'ok: 2 checked', '17-quote-adjacent.md': 'ok: 2 checked', '18-quote-before.md': 'ok: 7 checked',
   '19-paren-start.md': 'ok: 10 checked', '20-plain-letters.md': 'ok: 5 checked', '21-uppercase-subscript.md': 'ok: 4 checked',
   '22-prime-superscript.md': 'ok: 4 checked', '23-bracket-colon.md': 'ok: 4 checked', '24-hyphen-before.md': 'ok: 2 checked',
   '25-display-own-line.md': 'ok: 7 checked',
-  '26-star-in-math.md': '4 failed, 9 checked',
-  '27-inline-rows.md': '3 failed, 5 checked',
-  '28-emphasis.md': '4 failed, 11 checked',
+  '26-star-in-math.md': 'ok: 9 checked',
+  '27-inline-rows.md': 'ok: 5 checked',
+  '28-emphasis.md': 'ok: 11 checked',
   '29-hash-and-args.md': 'ok: 7 checked',
   '30-letter-runs.md': 'ok: 8 checked', '31-app-parts.md': 'ok: 6 checked',
+  '32-hidden-failures.md': '1 failed, 6 checked',
   'short-rules.md': 'ok: 18 checked', 'doc-rules.md': 'ok: 22 checked',
 };
 const last = out => out.trim().split('\n').pop();
@@ -110,7 +112,6 @@ for (const [file, want] of Object.entries(expected)) {
   if (!want.includes('failed') || file === '08-dollars.md') continue;
   if ((await codeResults[file]).code !== 1) { console.log(`DIFF  lint ${file}: expected failures, got none`); bad++; }
 }
-if ((await codeResults['26-star-in-math.md']).code !== 1) { console.log('DIFF  lint 26-star-in-math.md: expected failures, got none'); bad++; }
 if (last((await codeResults['short-rules.md']).out) !== 'ok: 18 checked') { console.log('DIFF  lint short-rules.md: expected "ok: 18 checked"'); bad++; }
 
 // The document sample must also render in the chat view and pass both lints with --doc.
@@ -125,16 +126,20 @@ for (const [what, args] of Object.entries(docRuns)) {
   if (!got.startsWith('ok:')) { console.log(`DIFF  ${what} doc-rules.md: expected ok, got "${got}"`); bad++; }
 }
 
+// Rules only for documents, which other viewers open: * and _ near emphasis, and \\ rows.
+for (const f of ['26-star-in-math.md', '27-inline-rows.md', '28-emphasis.md']) for (const skill of ['latex-check', 'latex-check-chat'])
+  if ((await node([join(here, 'skills', skill, 'scripts/lint.mjs'), '--doc', join(here, 'tests', f)])).code !== 1) { console.log(`DIFF  ${skill} lint --doc ${f}: expected failures, got none`); bad++; }
+
 // --fix must turn a draft full of known failures into one that renders in both views, and a second
 // pass must change nothing.
 const fixDir = mkdtempSync(join(tmpdir(), 'latex-check-test-'));
 const fixFile = join(fixDir, 'broken.md');
 copyFileSync(join(here, 'tests', 'fix', 'broken.md'), fixFile);
 const fixRuns = [
-  ['--fix', [join(here, 'skills/latex-check/scripts/check.mjs'), '--fix', fixFile], 'ok: 32 rendered'],
-  ['--fix again', [join(here, 'skills/latex-check/scripts/check.mjs'), '--fix', fixFile], 'ok: 32 rendered'],
-  ['fixed text, chat view', [join(here, 'skills/latex-check/scripts/check.mjs'), '--surface', 'chat', fixFile], 'ok: 32 rendered'],
-  ['fixed text, lint --fix', [join(here, 'skills/latex-check/scripts/lint.mjs'), '--fix', fixFile], 'ok: 32 checked'],
+  ['--fix', [join(here, 'skills/latex-check/scripts/check.mjs'), '--fix', fixFile], 'ok: 30 rendered'],
+  ['--fix again', [join(here, 'skills/latex-check/scripts/check.mjs'), '--fix', fixFile], 'ok: 30 rendered'],
+  ['fixed text, chat view', [join(here, 'skills/latex-check/scripts/check.mjs'), '--surface', 'chat', fixFile], 'ok: 30 rendered'],
+  ['fixed text, lint --fix', [join(here, 'skills/latex-check/scripts/lint.mjs'), '--fix', fixFile], 'ok: 30 checked'],
 ];
 for (const [what, args, want] of fixRuns) {
   const r = await node(args);
@@ -241,6 +246,6 @@ for (const [what, ok] of appendChecks) if (!ok) { console.log(`DIFF  ${what}`); 
 
 rmSync(fixDir, { recursive: true });
 
-const total = Object.keys(expected).length * 2 + 1 + Object.keys(docRuns).length + fixRuns.length + appendChecks.length;
+const total = Object.keys(expected).length * 2 + 1 + 6 + Object.keys(docRuns).length + fixRuns.length + appendChecks.length;
 console.log(bad ? `${bad} of ${total} differ` : `all ${total} as expected`);
 process.exit(bad ? 1 : 0);

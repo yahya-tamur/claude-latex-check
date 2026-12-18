@@ -21,11 +21,11 @@ The script fixes most problems, but write math this way:
 - Start every inline formula with `\textstyle `, as in `$\textstyle x^{2} + 1$`. It changes
   nothing visible, and with it the app takes the formula for math.
 - Use `$...$` inline, on one line. Never use `\(...\)` or `\[...\]`.
-- Give each `$$...$$` its own paragraph, with a blank line before and after; its own line isn't
-  enough. In a list item, also indent it to the item's text.
-- Keep inline formulas short, at most about 45 characters after `\textstyle `. A longer one goes in
-  a `$$` paragraph.
-- Put a space before each opening `$`, and a space or `.,;:!?)` after each closing `$`.
+- Put each `$$...$$` on lines of its own, never mid-sentence or with punctuation after the closing
+  `$$`. In a list item, indent it to the item's text.
+- Keep inline formulas short. A long one goes in a `$$` display.
+- Put a space before each opening `$`, and a space, hyphen or `.,;:!?)` after each closing `$`:
+  not `$\textstyle x$s` or `$\textstyle x$/$\textstyle y$`.
 
 ## Answering with math
 
@@ -45,15 +45,13 @@ if that doesn't help, reporting it at https://github.com/yahya-tamur/claude-late
 ## If a span is flagged
 
 These are what the script couldn't rewrite. Fix just that span:
-- **A long formula shown as text:** an inline span holds at most 60 characters, counting
-  `\textstyle `. Shorten it, split it into spans joined by words, or move it to a `$$` paragraph.
-- **`$$...$$` shown as text:** give it its own paragraph, with a blank line before and after.
-- **Something touches a dollar:** reword so that a space comes before the opening `$`, and a space
-  or `.,;:!?)` after the closing one.
-- **Emphasis shown as text:** a `_` right after a symbol in a nearby formula paired with the `**`
-  or `__` markers. Put the `_` right after a letter: named brackets, as in `\lVert v \rVert_{2}`
-  or `\lbrace a \rbrace_{i}`, or no braces around a single letter, as in `\mathbf x_{i}`. Stars or
-  underscores meant to show go in code, `` `**kwargs` ``, or are escaped, `\*\*`.
+- **A long formula shown as text:** move it to a `$$` display, or split it into spans joined by
+  words.
+- **`$$...$$` shown as text:** put it on lines of its own.
+- **Something touches a dollar:** reword so that a space comes before the opening `$`, and a space,
+  hyphen or `.,;:!?)` after the closing one.
+- **Emphasis shown as text:** `**` or `__` markers that don't pair up. Stars or underscores meant
+  to show go in code, `` `**kwargs` ``, or are escaped, `\*\*`.
 - **`KaTeX error`:** the TeX itself is invalid, such as a missing argument in `\frac{1}`. Fix the
   syntax.
 - **`unknown command`:** use a command KaTeX supports, or `\operatorname{name}` / `\text{...}`.
@@ -65,7 +63,10 @@ These are what the script couldn't rewrite. Fix just that span:
 
 Other markdown files you write, such as notes or a write-up for the user, may be opened in many
 viewers: the Code tab's file pane renders like this tab, Cowork and claude.ai like their chat, and
-other editors and sites each their own way. Write them by the rules above, and also:
+other editors and sites each their own way. Write them by the rules above, and also, for those:
+- Never put `*` inside `$...$`, where markdown can pair it with `**bold**` markers: write `\ast`.
+  Near bold or italics, put each `_` right after a letter or digit: `x_{i}^{2}`, not `x^{2}_{i}`.
+- Write row breaks as `\cr`, not `\\`.
 - Write named commands instead of escaped punctuation, which some viewers strip: `\lbrace a \rbrace`
   for `\{a\}`, `\Vert` for `\|`, and `\thinspace`, `\medspace`, `\thickspace`, `\negthinspace` for
   `\,`, `\:`, `\;`, `\!` (so `$2\thinspace x$`, not `$2\,x$`).

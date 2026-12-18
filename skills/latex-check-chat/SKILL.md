@@ -19,15 +19,9 @@ Markdown files you create that contain math follow them too, plus those in "Docu
   in plain text or Unicode symbols, such as η: X → Y or x², even when it's short.
 - Start every inline formula with `\textstyle `, as in `$\textstyle x^{2} + 1$`. It changes
   nothing visible, and it makes the formula render in stricter viewers too, such as Claude Code's.
-- Put `$$...$$` only on its own paragraph, never mid-sentence.
+- Put each `$$...$$` on lines of its own, never mid-sentence.
 - Keep each `$...$` on one line.
 - Don't escape brackets in text: write [a, b], not `\[a, b\]`, which shows as a broken formula.
-- Never put `*` inside `$...$`: markdown can pair it with nearby `**bold**` or `*italics*`
-  markers, which then show as stars. Write the symbol as `\ast`, as in `$\mathcal{O}^{\ast}$`.
-- In a paragraph with bold or italics, put each `_` in `$...$` right after a letter or digit:
-  `x_{i}^{2}`, not `x^{2}_{i}`. After a symbol, it can pair with the emphasis markers the same way.
-- Write row breaks as `\cr` followed by a space, not `\\`, as in
-  `\begin{pmatrix} 1 & 2 \cr 3 & 4 \end{pmatrix}`. Markdown can eat a backslash of `\\`.
 - Use only commands KaTeX knows; give every command all its arguments, and balance braces.
 
 ## Writing a reply
@@ -37,21 +31,18 @@ says a formula didn't render, rewrite it by the rules, or with a command KaTeX s
 
 ## Documents
 
-A markdown file you create may also be opened in stricter viewers, such as Claude Code's, which
-only treats a span as math when it looks like a formula. Write it by the rules above, and also:
-- Inline `$...$`: at most 60 characters; not starting with a digit, `(` or `[`; not ending with an
-  operator. Split a long one into spans joined by words, or move it to a `$$` paragraph.
-- Every inline formula needs a `\command` or one of `= + - < > ^ _`, except a single letter, or a
-  single letter applied to single letters or numbers separated by `, `, like `f(x)` or `f(a, b)`:
-  `$\frac{1}{r}$`, not `$1/r$`; `$x = (a, b)$`, not `$(a, b)$`; `$\mathrm{AB}(n)$`, not `$AB(n)$`;
-  `$f(a, b)$`, not `$f(a,b)$`.
-- No run of four or more letters outside braces: `$G \to UFUG$` stays text. Space them,
-  `$G \to U F U G$`, or put them in a command's braces, `\mathrm{UFUG}`.
-- Write a hash sign as `\char35`, not `\#`, which shows as text: `$M \char35 N$`.
-- Brace every subscript and superscript: `x_{i}`, `x^{2}`.
-- Put a space before each opening `$`, and a space or `.,;:!?)` after each closing `$`. Never a
-  straight quote or hyphen touching a `$`: use “curly quotes” or a non-breaking hyphen (U+2011).
-- Give each `$$...$$` a blank line before and after. Never use `\(...\)` or `\[...\]`.
+A markdown file you create may also be opened in other viewers, such as Claude Code's, which only
+treats a span as math when it looks like a formula, and other editors and sites. Write it by the
+rules above, and also:
+- Don't put punctuation after a closing `$$`; it goes inside the display. Never use `\(...\)` or `\[...\]`.
+- Keep inline formulas short, and don't end one with an operator or a comma. A long one goes in a
+  `$$` display.
+- No run of four or more letters outside braces: `$\textstyle G \to UFUG$` stays text. Space them,
+  `U F U G`, or put them in a command's braces, `\mathrm{UFUG}`.
+- Write a hash sign as `\char35`, not `\#`, and row breaks as `\cr`, not `\\`.
+- Put a space before each opening `$`, and a space, hyphen or `.,;:!?)` after each closing `$`.
+- Never put `*` inside `$...$`, where markdown can pair it with `**bold**` markers: write `\ast`.
+  Near bold or italics, put each `_` right after a letter or digit: `x_{i}^{2}`, not `x^{2}_{i}`.
 - Write named commands instead of escaped punctuation, which some viewers strip: `\lbrace a \rbrace`
   for `\{a\}`, `\Vert` for `\|`, and `\thinspace`, `\medspace`, `\thickspace`, `\negthinspace` for
   `\,`, `\:`, `\;`, `\!` (so `$2\thinspace x$`, not `$2\,x$`).

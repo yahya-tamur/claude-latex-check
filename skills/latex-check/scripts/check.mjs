@@ -296,7 +296,7 @@ async function createEngine(app) {
   // is saved per app version, in a small index in the cache folder, once a run has fully succeeded.
   const gbRe = /if\(!([\w$]+)\)throw [^;]{0,60}"Missing or invalid GrowthBookProvider"[^;]*;/;
   // Vite's chunk preloader: `<name>=function(a,b,c){let d=globalThis.__antChunkLoadCtx`, its names
-  // changing between builds (newer builds name the function too: `=function e(t,n,r){...`).
+  // changing between builds, and the function sometimes named too: `=function e(t,n,r){...`.
   const preloadRe = /([\w$]+)=function(?: [\w$]+)?\([\w$]+,[\w$]+,[\w$]+\)\{let [\w$]+=globalThis\.__antChunkLoadCtx/;
   const markers = {
     code: ['the Code tab\'s markdown component', s => s.includes('componentName:"EpitaxyAlluviumMarkdown"')],
@@ -309,7 +309,6 @@ async function createEngine(app) {
   const indexPath = join(cacheRoot, `${app.key}.json`);
   let index;
   try { index = JSON.parse(readFileSync(indexPath, 'utf8')); } catch {}
-  if (!index?.code) index = undefined;   // none yet, or left by a checker for older app versions
   const fresh = !index;
   if (fresh) {
     index = Object.fromEntries(Object.keys(markers).map(k => [k, []]));
@@ -345,7 +344,7 @@ async function createEngine(app) {
     // Vite's preloader waits on <link> loads that never fire in jsdom: export a pass-through instead.
     const preloadFn = read(files.preload).match(preloadRe)?.[1]
       ?? die('chunk preloader not found');
-    // Exported renamed (`export{...<fn> as x...}`) or, in newer builds, under its own name.
+    // Exported renamed (`export{...<fn> as x...}`) or under its own name: it varies by build.
     const renamed = new RegExp(`export\\{([^}]*)\\b${escapeRe(preloadFn)} as `);
     if (renamed.test(read(files.preload)))
       patch(files.preload, renamed, 'const __pass=f=>f();export{$1__pass as ', 'replace the chunk preloader');
@@ -474,8 +473,8 @@ async function createEngine(app) {
     // Table cells run together in the text; keep them apart.
     rest.querySelectorAll('td, th').forEach(e => e.append(document.createTextNode(' ')));
     // Dollar amounts show as text, rightly: "$9.49 or $" (a closing $ never follows a space) and a
-    // lone "$12" (a number with no closing $) aren't formulas left as text.
-    const isPrice = l => /^\$[^$]*\s\$$/.test(l) || /^\$\d[^$]*$/.test(l);
+    // lone "$12" (a number with no closing $) aren't formulas left as text. With a ^ or a \, it's math.
+    const isPrice = l => /^\$[^$\\^]*\s\$$/.test(l) || /^\$\d[^$]*$/.test(l);
     const leftover = (rest.textContent.match(/\$\$?[^$\n]+\$?\$?|\$\$|\\\(.+?\\\)|\\\[.+?\\\]|\\[a-zA-Z]{2,}/g) ?? [])
       .filter(l => !isPrice(l));
     // A rejected \(x\) shows as plain "(x)" (markdown eats the backslash), so it leaves no trace to find
@@ -483,7 +482,16 @@ async function createEngine(app) {
     // than the source has it written plainly.
     const count = (s, sub) => s.split(sub).length - 1;
     const bare = s => s.replace(/\\([()[\]])/g, '$1').replace(/\\,/g, ',');  // markdown's escape handling
-    const plainProse = prose.replace(/\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]/g, '');
+    // Formulas that rendered aren't in the output's text, so leave them out of the source too, or the
+    // "(x)" of a rendered $f(x)$ would hide an \(x\). Both are in document order.
+    let unrendered = prose, from = 0;
+    for (const k of el.querySelectorAll('.katex')) {
+      const re = new RegExp(`(?:\\$\\$?|\\\\[(\\[])\\s*${escapeRe(tex(k))}\\s*(?:\\$\\$?|\\\\[)\\]])`, 'g');
+      re.lastIndex = from;
+      const m = re.exec(unrendered);
+      if (m) { unrendered = `${unrendered.slice(0, m.index)} ${unrendered.slice(re.lastIndex)}`; from = m.index; }
+    }
+    const plainProse = unrendered.replace(/\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]/g, '');
     const seen = new Set();
     for (const m of prose.matchAll(/\\(\()([\s\S]+?)\\\)|\\(\[)([\s\S]+?)\\\]/g)) {
       const open = m[1] ?? m[3], shown = bare(open + (m[2] ?? m[4]) + (open === '(' ? ')' : ']'));
@@ -493,14 +501,14 @@ async function createEngine(app) {
       for (let k = 0; k < extra; k++) leftover.push(m[0]);
     }
 
-    // Emphasis markers left visible: a * or _ in a formula can pair with them instead.
+    // Emphasis markers left visible. A __ inside a word, as in a file name, isn't one.
     const shown = el.cloneNode(true);
     shown.querySelectorAll('.katex').forEach(k => k.replaceWith(`$${tex(k)}$`));
     shown.querySelectorAll('code, pre').forEach(e => e.remove());
     const flat = shown.textContent.replace(/\s+/g, ' ');
     const emphasis = [];
     let end = -1;
-    for (const m of flat.matchAll(/\*\*|__/g)) {
+    for (const m of flat.matchAll(/\*\*|(?<!\w)__|__(?!\w)/g)) {
       if (m.index < end) continue;
       end = m.index + 40;
       emphasis.push(flat.slice(Math.max(0, m.index - 20), end).trim());

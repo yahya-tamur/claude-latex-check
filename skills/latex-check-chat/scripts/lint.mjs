@@ -9,7 +9,7 @@
 // Prints only problems, then a summary line:
 //   FAIL  KaTeX error in <tex>: <message>        invalid TeX, shown as an error
 //   FAIL  unknown command <cmd> shown literally in <tex>
-//   FAIL  $$...$$ mid-sentence shows as text: <span>
+//   FAIL  $$...$$ mid-sentence shows as text: <span>    (the chat view draws only some of these)
 //   FAIL  rule: <what>: <span>                    breaks a rule (see SKILL.md)
 //   FAIL  $...$ split across lines shows as text: <span>
 //   N failed, M checked  |  ok: M checked  |  ok: no math
